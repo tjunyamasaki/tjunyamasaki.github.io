@@ -29,7 +29,7 @@ const settings = Object.assign({
     { name: 'Brann', color: COLORS[1], kind: 'normal' },
     { name: 'Wren', color: COLORS[2], kind: 'normal' },
   ],
-  meadows: true, river: false, hints: true, pace: 0.55, time: 'day', sound: true, view: 'tabletop',
+  meadows: true, river: false, hints: true, pace: 0.55, time: 'day', sound: true, view: 'tabletop', clouds: true, birds: true,
 }, store.get(SETTINGS_KEY, {}));
 const saveSettings = () => store.set(SETTINGS_KEY, settings);
 
@@ -442,6 +442,16 @@ $('opt-river').checked = settings.river;
 $('opt-river').onchange = e => { settings.river = e.target.checked; saveSettings(); };
 $('opt-hints').onchange = e => { settings.hints = e.target.checked; saveSettings(); };
 $('opt-pace').onchange = e => { settings.pace = Number(e.target.value); saveSettings(); };
+
+// Clouds and birds: a per-device preference, set from the title screen or the pause menu.
+const SKY_TOGGLES = { clouds: ['opt-clouds', 'menu-clouds'], birds: ['opt-birds', 'menu-birds'] };
+function applyAmbience() {
+  world.setAmbience({ clouds: settings.clouds, birds: settings.birds });
+  for (const [key, ids] of Object.entries(SKY_TOGGLES)) for (const id of ids) $(id).checked = settings[key];
+}
+for (const [key, ids] of Object.entries(SKY_TOGGLES)) {
+  for (const id of ids) $(id).onchange = e => { settings[key] = e.target.checked; saveSettings(); applyAmbience(); };
+}
 
 function toPlayers(seats) {
   return seats.map(s => ({ name: s.name, color: s.color, kind: s.kind === 'human' ? 'human' : 'bot', level: s.kind === 'human' ? 'normal' : s.kind }));
@@ -973,6 +983,7 @@ document.addEventListener('visibilitychange', () => audio.suspend(document.hidde
 
 // ------------------------------------------------------------------ boot
 applyTime();
+applyAmbience();
 $('sound').setAttribute('aria-pressed', String(settings.sound));
 $('loading').hidden = true;
 const saved = store.get(SAVE_KEY, null);

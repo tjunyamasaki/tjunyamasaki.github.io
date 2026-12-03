@@ -48,6 +48,7 @@ Each player can use their own device.
 - **V** cycles Tabletop, Map, Street and Cinematic views.
 - **T** cycles the sky: day, golden hour, night (lit windows, lanterns and fireflies) or a full day–night cycle.
 - **F** returns to the last tile.
+- Clouds and birds can each be turned off on the title screen or in the ☰ menu, which also helps slower devices.
 
 ## Code
 

@@ -1,6 +1,6 @@
 // Rules engine. Pure and deterministic: the same seed and actions always
 // rebuild the same kingdom, which is how saved games are restored.
-import { TILE_TYPES, TYPE_BY_ID, START_TILE, DX, DY, edgeAt, featureAtPort, tileBag } from './tiles.mjs';
+import { TILE_TYPES, TYPE_BY_ID, START_TILE, SPRING_TILE, LAKE_TILE, DX, DY, edgeAt, featureAtPort, tileBag, riverBag } from './tiles.mjs';
 import { createRng, shuffle } from './rng.mjs';
 
 export const FOLLOWERS = 7;
@@ -14,15 +14,30 @@ const gid = (tile, feature) => tile * SLOT + feature;
  * multiple of the player count, and a tile that fits nowhere goes back under
  * the bag instead of out of the game. (Off for games saved before it existed,
  * so they replay exactly.)
+ *
+ * `river`: the game opens with The River. The spring is the first tile, the
+ * other river tiles are drawn and laid first (the lake always last), and the
+ * whole land, its usual starting tile included, follows. River tiles are
+ * ordinary turns, so with `even` everyone still lays the same number of tiles.
  */
-export function createGame({ players, seed = (Math.random() * 2 ** 32) >>> 0, meadows = true, even = false }) {
+export function createGame({ players, seed = (Math.random() * 2 ** 32) >>> 0, meadows = true, even = false, river = false }) {
+  let deck;
+  if (river) {
+    const rng = createRng(seed);
+    const land = shuffle(tileBag({ withStart: true }), rng);
+    const stream = shuffle(riverBag(), rng);
+    // The bag is drawn from the end: river tiles first, then the lake, then the land.
+    deck = [...land, TYPE_BY_ID[LAKE_TILE].index, ...stream];
+  } else {
+    deck = shuffle(tileBag(), createRng(seed));
+  }
   const g = {
-    seed, meadows, even, setAside: 0,
+    seed, meadows, even, river, setAside: 0, flow: null,
     players: players.map((p, id) => ({
       name: p.name, color: p.color, kind: p.kind || 'human', level: p.level || 'normal',
       id, score: 0, followers: FOLLOWERS, tally: { city: 0, road: 0, monastery: 0, field: 0 },
     })),
-    deck: shuffle(tileBag(), createRng(seed)),
+    deck,
     board: new Map(), tiles: [], parent: new Map(), info: new Map(),
     current: 0, phase: 'tile', tile: -1, turn: 0, actions: [], last: -1,
   };
@@ -31,7 +46,13 @@ export function createGame({ players, seed = (Math.random() * 2 ** 32) >>> 0, me
     g.setAside = g.deck.length % g.players.length;
     g.deck.splice(0, g.setAside);
   }
-  addTile(g, 0, 0, 0, TYPE_BY_ID[START_TILE].index, -1);
+  if (river) {
+    // The spring's water leaves to the south; the next river tile goes there.
+    addTile(g, 0, 0, 0, TYPE_BY_ID[SPRING_TILE].index, -1);
+    g.flow = { x: 0, y: 1, back: 0, bend: 0 };
+  } else {
+    addTile(g, 0, 0, 0, TYPE_BY_ID[START_TILE].index, -1);
+  }
   g.openingEvents = [];
   draw(g, g.openingEvents);
   return g;
@@ -117,6 +138,32 @@ export function fits(g, typeIndex, x, y, rot) {
   return neighbours > 0;
 }
 
+/**
+ * Where a river tile would send the river next, if it may go here at all: its
+ * water must meet the open end of the river, and it may not bend the same way
+ * twice in a row (straight stretches in between do not reset that), so the
+ * river runs as a staircase and can never turn back into itself.
+ */
+export function riverStep(g, typeIndex, x, y, rot) {
+  const type = TILE_TYPES[typeIndex];
+  const f = g.flow;
+  if (!type.river || !f || x !== f.x || y !== f.y) return null;
+  if (edgeAt(type, rot, f.back) !== 'W') return null;
+  const sides = type.features[type.waterFeature].sides.map(s => (s + rot) % 4).filter(s => s !== f.back);
+  if (!sides.length) return { end: true, turn: 0 };
+  const out = sides[0];
+  const turn = (out - (f.back + 2) % 4 + 4) % 4; // 0 straight, 1 right, 3 left
+  if (turn !== 0 && turn === f.bend) return null;
+  return { end: false, out, turn };
+}
+
+/** Whether the tile may be laid here: edges match, and river tiles continue the river. */
+export function canPlace(g, typeIndex, x, y, rot) {
+  if (!fits(g, typeIndex, x, y, rot)) return false;
+  if (TILE_TYPES[typeIndex].river) return Boolean(riverStep(g, typeIndex, x, y, rot));
+  return true;
+}
+
 /** Empty cells that touch the kingdom. */
 export function frontier(g) {
   const seen = new Set(), cells = [];
@@ -136,12 +183,14 @@ export function legalPlacements(g, typeIndex = g.tile) {
   // Symmetric tiles (abbey, crossroads, straight road…) repeat under rotation;
   // every base tile whose edges repeat is truly symmetric, so offer each look once.
   const looks = new Set();
-  for (const [x, y] of frontier(g)) {
+  // A river tile can only go at the river's open end.
+  const cells = type.river ? (g.flow ? [[g.flow.x, g.flow.y]] : []) : frontier(g);
+  for (const [x, y] of cells) {
     looks.clear();
     for (let rot = 0; rot < 4; rot++) {
       const look = [0, 1, 2, 3].map(s => edgeAt(type, rot, s)).join('');
       if (looks.has(look)) continue;
-      if (fits(g, typeIndex, x, y, rot)) { looks.add(look); out.push({ x, y, rot }); }
+      if (canPlace(g, typeIndex, x, y, rot)) { looks.add(look); out.push({ x, y, rot }); }
     }
   }
   return out;
@@ -149,8 +198,12 @@ export function legalPlacements(g, typeIndex = g.tile) {
 
 export function placeTile(g, x, y, rot) {
   if (g.phase !== 'tile') throw new Error('Not time to place a tile');
-  if (!fits(g, g.tile, x, y, rot)) throw new Error('That tile does not fit there');
+  if (!canPlace(g, g.tile, x, y, rot)) throw new Error('That tile does not fit there');
+  const step = TILE_TYPES[g.tile].river ? riverStep(g, g.tile, x, y, rot) : null;
   const tile = addTile(g, x, y, rot, g.tile, g.current);
+  if (step) {
+    g.flow = step.end ? null : { x: x + DX[step.out], y: y + DY[step.out], back: (step.out + 2) % 4, bend: step.turn || g.flow.bend };
+  }
   g.last = tile.index;
   g.phase = 'follower';
   g.actions.push({ a: 'tile', x, y, rot });
@@ -164,6 +217,7 @@ export function followerOptions(g) {
   const type = TILE_TYPES[tile.type];
   const out = [];
   type.features.forEach((f, fi) => {
+    if (f.type === 'water') return;
     if (f.type === 'field' && !g.meadows) return;
     const info = g.info.get(find(g, gid(tile.index, fi)));
     if (info.followers.length === 0) out.push({ feature: fi, type: f.type, anchor: f.anchor });

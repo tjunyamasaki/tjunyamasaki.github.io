@@ -27,6 +27,8 @@ const C = {
   stone: hex('#d9c49b'), stoneB: hex('#c4aa7f'), mortar: hex('#93795a'), wall: hex('#7b664e'),
   abbey: hex('#e8dfc6'), abbeyLine: hex('#c9b994'), plaza: hex('#d2b98d'),
   flowers: [hex('#fff4d6'), hex('#f6d24a'), hex('#e889b5'), hex('#b49cf0')],
+  waterDeep: hex('#2f78a8'), waterShallow: hex('#5fb4cf'), foam: hex('#d9f2f4'), bank: hex('#b9a46f'), bankGrass: hex('#6f9a45'),
+  plank: hex('#9a6b43'), plankB: hex('#7c5232'), parapet: hex('#cdbb95'),
 };
 
 function code(c) {
@@ -34,6 +36,7 @@ function code(c) {
   if (c.kind === 'road') return 20 + c.index;
   if (c.kind === 'monastery') return 30;
   if (c.kind === 'junction') return 31;
+  if (c.kind === 'water') return c.pool ? 41 : 40;
   return 0;
 }
 
@@ -53,6 +56,7 @@ function paint(type) {
   const near = (x, y, r, test) => test(at(x + r, y)) || test(at(x - r, y)) || test(at(x, y + r)) || test(at(x, y - r))
     || test(at(x + r * 0.7, y + r * 0.7)) || test(at(x - r * 0.7, y - r * 0.7)) || test(at(x + r * 0.7, y - r * 0.7)) || test(at(x - r * 0.7, y + r * 0.7));
   const isCity = k => k >= 10 && k < 20;
+  const isWater = k => k === 40 || k === 41;
   for (let y = 0; y < SIZE; y++) {
     for (let x = 0; x < SIZE; x++) {
       const i = y * SIZE + x, k = codes[i], u = x / SIZE, v = y / SIZE;
@@ -67,6 +71,22 @@ function paint(type) {
         if (mortar) col = mix(col, C.mortar, 0.55);
         if (near(x, y, 3, n => !isCity(n))) col = C.wall;
         else if (near(x, y, 7, n => !isCity(n))) col = scale(col, 0.86);
+      } else if (isWater(k)) {
+        // Deep in the middle, shallow and bright at the banks, with drifting ripples.
+        const e = edges[i];
+        const depth = 1 - Math.min(1, e) ** 2;
+        col = mix(C.waterShallow, C.waterDeep, depth * 0.85 + fbm(u * 7, v * 7) * 0.25);
+        const ripple = Math.sin((u * 0.7 + v) * 70 + fbm(u * 9, v * 9) * 9);
+        if (ripple > 0.93) col = mix(col, C.foam, 0.35);
+        if (k === 41 && type.spring && e < 0.35) col = mix(col, C.foam, (0.35 - e) * 1.6);
+        if (e > 0.86) col = mix(col, C.bank, (e - 0.86) / 0.14 * 0.6);
+        if (hash(x * 7, y * 3) > 0.996) col = mix(col, C.foam, 0.6);
+      } else if (k >= 20 && k < 30 && near(x, y, 9, isWater)) {
+        // A timber bridge with stone parapets where the road crosses the river.
+        const e = edges[i];
+        const along = type.roads.length && Math.abs(type.roads[0][0] - type.roads[0][1]) === 2 && type.roads[0][0] % 2 === 1 ? u : v;
+        col = mix(C.plank, C.plankB, ((along * 64) % 1) < 0.2 ? 0.7 : fbm(u * 30, v * 30) * 0.4);
+        if (e > 0.72) col = C.parapet;
       } else if (k >= 20 && k < 30) {
         const e = edges[i];
         col = mix(C.road, C.rut, fbm(u * 18, v * 18) * 0.6);
@@ -86,6 +106,8 @@ function paint(type) {
         col = mix(col, C.grassC, Math.max(0, fbm(u * 13, v * 13) - 0.55) * 1.4);
         if (hash(x * 3, y * 7) > 0.93) col = scale(col, 0.88);
         if (hash(x * 5 + 1, y * 3 + 2) > 0.9975) col = C.flowers[Math.floor(hash(x, y * 9) * 4)];
+        if (near(x, y, 2, isWater)) col = mix(col, C.bank, 0.75);
+        else if (near(x, y, 5, isWater)) col = mix(col, C.bankGrass, 0.55);
         if (near(x, y, 4, isCity)) col = scale(col, 0.78);
         else if (near(x, y, 3, n => n >= 20 && n < 30)) col = scale(col, 0.93);
       }

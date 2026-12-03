@@ -35,6 +35,7 @@ export function createGame(hostName) {
     players: { [HOST_ID]: { name: cleanName(hostName, 'Host'), connected: true, isHost: true } },
     seats: [{ kind: 'human', pid: HOST_ID, name: cleanName(hostName, 'Host'), color: COLORS[0] }],
     meadows: true,
+    river: false,
     pace: 0.55,
     game: null, // { seed, meadows, players } once play begins
     actions: [],
@@ -179,6 +180,7 @@ export function applyAction(game, pid, intent) {
   }
   if (action === 'options' && game.phase === 'lobby') {
     if (typeof intent.meadows === 'boolean') game.meadows = intent.meadows;
+    if (typeof intent.river === 'boolean') game.river = intent.river;
     if (Number.isFinite(intent.pace)) game.pace = Math.min(1, Math.max(0, intent.pace));
     return {};
   }
@@ -187,7 +189,7 @@ export function applyAction(game, pid, intent) {
     const seed = Number.isInteger(intent.seed) ? intent.seed >>> 0 : (Math.random() * 2 ** 32) >>> 0;
     // A random turn order every game; the seats keep it for the lobby that follows.
     shuffle(game.seats, createRng(seed ^ 0x9e3779b9));
-    game.game = { seed, meadows: game.meadows, even: true, players: enginePlayers(game) };
+    game.game = { seed, meadows: game.meadows, even: true, river: Boolean(game.river), players: enginePlayers(game) };
     game.actions = [];
     game.round++;
     game.phase = 'playing';
@@ -251,6 +253,7 @@ export function snapshotFor(game, pid) {
     players: Object.fromEntries(Object.entries(game.players).map(([id, p]) => [id, { name: p.name, connected: p.connected, isHost: Boolean(p.isHost) }])),
     seats: game.seats.map(s => ({ ...s, connected: s.kind === 'human' ? Boolean(game.players[s.pid]?.connected) : true })),
     meadows: game.meadows,
+    river: Boolean(game.river),
     pace: game.pace,
     game: game.game,
     actions: game.actions,

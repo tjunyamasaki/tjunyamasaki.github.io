@@ -29,7 +29,7 @@ const settings = Object.assign({
     { name: 'Brann', color: COLORS[1], kind: 'normal' },
     { name: 'Wren', color: COLORS[2], kind: 'normal' },
   ],
-  meadows: true, hints: true, pace: 0.55, time: 'day', sound: true, view: 'tabletop',
+  meadows: true, river: false, hints: true, pace: 0.55, time: 'day', sound: true, view: 'tabletop',
 }, store.get(SETTINGS_KEY, {}));
 const saveSettings = () => store.set(SETTINGS_KEY, settings);
 
@@ -175,10 +175,16 @@ async function beginTurn() {
   ui = 'place';
   renderPlayers();
   if (settings.hints) world.showSlots([...byCell.keys()].map(k => k.split(',').map(Number)), p.color);
+  if (g.flow) world.lookAtTile(g.flow.x, g.flow.y); // the river has one open end: bring it into view
   const humans = g.players.filter(q => q.kind === 'human').length;
   if (room) { toast('Your turn'); audio.turn(); }
   else if (humans > 1) { toast(`${p.name}, your turn`); audio.turn(); }
-  setBar({ who: esc(p.name), hint: 'Tap a glowing spot to lay this tile.', mode: 'place' });
+  setBar({ who: esc(p.name), hint: placeHint(), mode: 'place' });
+}
+
+function placeHint() {
+  if (!TILE_TYPES[g.tile]?.river) return 'Tap a glowing spot to lay this tile.';
+  return TILE_TYPES[g.tile].lake ? 'The river ends here: lay the lake at the glowing spot.' : 'Carry the river on: tap the glowing spot.';
 }
 
 function rotsAt(x, y) { return byCell.get(cellKey(x, y)) || []; }
@@ -386,7 +392,7 @@ function finish() {
 function save() {
   if (!g || g.phase === 'over' || room) return;
   store.set(SAVE_KEY, {
-    options: { players: g.players.map(({ name, color, kind, level }) => ({ name, color, kind, level })), seed: g.seed, meadows: g.meadows, even: g.even },
+    options: { players: g.players.map(({ name, color, kind, level }) => ({ name, color, kind, level })), seed: g.seed, meadows: g.meadows, even: g.even, river: g.river },
     actions: g.actions,
   });
 }
@@ -432,6 +438,8 @@ $('opt-meadows').checked = settings.meadows;
 $('opt-hints').checked = settings.hints;
 $('opt-pace').value = String(settings.pace);
 $('opt-meadows').onchange = e => { settings.meadows = e.target.checked; saveSettings(); };
+$('opt-river').checked = settings.river;
+$('opt-river').onchange = e => { settings.river = e.target.checked; saveSettings(); };
 $('opt-hints').onchange = e => { settings.hints = e.target.checked; saveSettings(); };
 $('opt-pace').onchange = e => { settings.pace = Number(e.target.value); saveSettings(); };
 
@@ -460,7 +468,7 @@ async function startGame(fromSave) {
       const j = Math.floor(Math.random() * (i + 1));
       [players[i], players[j]] = [players[j], players[i]];
     }
-    g = createGame({ players, meadows: settings.meadows, even: true });
+    g = createGame({ players, meadows: settings.meadows, even: true, river: settings.river });
     world.addTile(g.tiles[0], { animate: true, delay: 0.2 });
     save();
     announceOrder();
@@ -742,6 +750,7 @@ function renderLobby() {
   $('lobby-start').disabled = s.seats.length < 2;
   $('lobby-add').disabled = s.seats.length >= 5;
   $('lobby-meadows').checked = s.meadows;
+  $('lobby-river').checked = Boolean(s.river);
   $('lobby-pace').value = String(s.pace);
   $('lobby-rejoin').hidden = !room.lost;
   const people = s.seats.filter(x => x.kind === 'human').length;
@@ -749,7 +758,7 @@ function renderLobby() {
     ? 'Lost touch with the host.'
     : s.isHost
       ? (s.seats.length < 2 ? 'Share the code, or add a bot, to fill a second seat.' : `${s.seats.length} seats · ${people} ${people === 1 ? 'person' : 'people'}. Begin when everyone is here.`)
-      : `Waiting for the host to begin · ${s.meadows ? 'meadow farmers on' : 'no meadow farmers'}`;
+      : `Waiting for the host to begin · ${s.meadows ? 'meadow farmers on' : 'no meadow farmers'}${s.river ? ' · with The River' : ''}`;
 }
 
 function setNetStatus(text, error = false) {
@@ -868,6 +877,7 @@ $('net-code').addEventListener('keydown', e => { if (e.key === 'Enter') $('net-j
 $('net-code').addEventListener('input', e => { e.target.value = e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''); });
 $('lobby-add').onclick = () => room?.conn?.send('addBot', { level: $('lobby-level').value });
 $('lobby-meadows').onchange = e => room?.conn?.send('options', { meadows: e.target.checked });
+$('lobby-river').onchange = e => room?.conn?.send('options', { river: e.target.checked });
 $('lobby-pace').onchange = e => room?.conn?.send('options', { pace: Number(e.target.value) });
 $('lobby-start').onclick = () => room?.conn?.send('start');
 $('lobby-rejoin').onclick = () => rejoin();
@@ -951,7 +961,7 @@ addEventListener('keydown', e => {
   else if (k === 'm') toggleSound();
   else if (k === 'f' && g) { const t = g.tiles[g.last >= 0 ? g.last : 0]; world.rig.focus(t.x, t.y); }
   else if (k === 'escape') {
-    if (ui === 'place' && pending) { pending = null; world.hideGhost(); hovered = null; setBar({ hint: 'Tap a glowing spot to lay this tile.', mode: 'place' }); }
+    if (ui === 'place' && pending) { pending = null; world.hideGhost(); hovered = null; setBar({ hint: placeHint(), mode: 'place' }); }
     else if (ui !== 'title' && ui !== 'lobby') $('menu').showModal();
   }
 });

@@ -170,7 +170,7 @@ export function growTile(tile, t0) {
   const dist = edgeDistance(type);
   const agents = { sheep: [], walkers: [], chimneys: [], mills: [], flags: new Map(), lamps: [], fireflies: [] };
   // Keep a clearing round each follower spot so houses and trees never hide a figure.
-  const reserved = type.features.map(f => [f.anchor[0], f.anchor[1], f.type === 'field' ? 0.12 : 0.115]);
+  const reserved = type.features.filter(f => f.type !== 'water').map(f => [f.anchor[0], f.anchor[1], f.type === 'field' ? 0.12 : 0.115]);
   const free = (u, v, extra = 0) => reserved.every(([a, c, rad]) => Math.hypot(u - a, v - c) > rad + extra);
   const L = (u, v) => [u - 0.5, v - 0.5];
   const when = (u, v, base) => t0 + base + Math.hypot(u - 0.5, v - 0.5) * 0.9 + r(0, 0.22);
@@ -223,6 +223,52 @@ export function growTile(tile, t0) {
   function tuft(u, v, birth) {
     const [x, z] = L(u, v);
     b.add('cone', { x, z, sx: 0.008, sy: r(0.016, 0.028), ry: r(0, TAU) }, pick(['#4f8f35', '#6aa846', '#5a9a3b']), [x, 0, z], birth, 1.6);
+  }
+
+  /** Reeds that sway on the banks, lily pads, ducks; stones round the spring and a boat on the lake. */
+  function riverLife(f, list) {
+    const bank = list.filter(i => dist[i] < 1.6);
+    for (const [u, v] of spaced(bank, 0.05, () => rng() < 0.6, Math.round(f.area * 90) + 4)) {
+      const birth = when(u, v, 0.3);
+      for (let k = 0; k < 3; k++) {
+        const [x, z] = L(u + r(-0.012, 0.012), v + r(-0.012, 0.012));
+        b.add('cone', { x, z, sx: 0.004, sy: r(0.03, 0.05), ry: r(0, TAU) }, pick(['#6f8f3a', '#86a24a', '#5c7d34']), [x, 0, z], birth + k * 0.05, 2.2);
+        if (rng() < 0.35) b.add('box', { x, y: 0.035, z, sx: 0.005, sy: 0.012, sz: 0.005 }, '#6b4a2e', [x, 0, z], birth + 0.1, 2.2);
+      }
+    }
+    const shallows = list.filter(i => dist[i] >= 1.5 && dist[i] < 3.5);
+    for (const [u, v] of spaced(shallows, 0.06, () => rng() < 0.25, 3)) {
+      const [x, z] = L(u, v);
+      b.add('cyl', { x, y: 0.0015, z, sx: 0.013, sy: 0.002 }, '#4f8f3e', [x, 0, z], when(u, v, 0.45), 0.3);
+      if (rng() < 0.5) b.add('ico', { x: x + 0.004, y: 0.006, z, sx: 0.004 }, pick(['#f6d9e8', '#fff6dc']), [x, 0, z], when(u, v, 0.55));
+    }
+    const deep = list.filter(i => dist[i] >= 3);
+    for (const [u, v] of spaced(deep, 0.08, () => rng() < 0.3, type.lake ? 3 : 1)) {
+      const [x, z] = L(u, v), ry = r(0, TAU), birth = when(u, v, 0.6), p = [x, 0, z];
+      const c = Math.cos(ry), sn = Math.sin(ry);
+      b.add('blob', { x, y: 0.006, z, sx: 0.009, sy: 0.007, sz: 0.013, ry }, pick(['#f4f1ea', '#8a6a45']), p, birth);
+      b.add('ico', { x: x + sn * 0.01, y: 0.016, z: z + c * 0.01, sx: 0.005 }, '#2f5f3c', p, birth);
+      b.add('box', { x: x + sn * 0.016, y: 0.015, z: z + c * 0.016, sx: 0.003, sy: 0.002, sz: 0.006, ry }, '#e59a33', p, birth);
+    }
+    if (type.spring) {
+      // A ring of mossy stones round the welling spring.
+      for (let k = 0; k < 9; k++) {
+        const a = k / 9 * TAU + r(-0.15, 0.15), rr = type.pool * 1.02;
+        const [x, z] = L(0.5 + Math.cos(a) * rr, 0.5 + Math.sin(a) * rr);
+        if (labelAtUV(type, 0.5 + Math.cos(a) * rr * 1.25, 0.5 + Math.sin(a) * rr * 1.25) === type.waterFeature) continue;
+        b.add('ico', { x, y: 0.004, z, sx: r(0.011, 0.016), sy: r(0.008, 0.012), ry: r(0, TAU) }, pick(['#9a9488', '#8a8a7c', '#7c8a64']), [x, 0, z], when(0.5, 0.5, 0.2 + k * 0.03));
+      }
+    }
+    if (type.lake) {
+      // A little rowing boat, and a jetty on the shore.
+      const [x, z] = L(0.6, 0.55), ry = r(0.3, 1.2), p = [x, 0, z], birth = when(0.6, 0.55, 0.7);
+      b.add('box', { x, y: 0.004, z, sx: 0.028, sy: 0.012, sz: 0.07, ry }, '#8a5a36', p, birth);
+      b.add('box', { x, y: 0.011, z, sx: 0.02, sy: 0.004, sz: 0.058, ry }, '#b98a5a', p, birth);
+      b.add('box', { x, y: 0.016, z, sx: 0.07, sy: 0.003, sz: 0.004, ry: ry + 0.4 }, '#6b4a2e', p, birth);
+      const [jx, jz] = L(0.5, 0.76);
+      for (let k = 0; k < 4; k++) b.add('box', { x: jx, y: 0.008, z: jz - k * 0.022, sx: 0.05, sy: 0.004, sz: 0.018 }, k % 2 ? '#9a6b43' : '#8a5e3a', [jx, 0, jz], when(0.5, 0.8, 0.5 + k * 0.05));
+      for (const sx of [-1, 1]) b.add('cyl', { x: jx + sx * 0.022, z: jz - 0.06, sx: 0.004, sy: 0.02 }, '#5a3e26', [jx, 0, jz], when(0.5, 0.8, 0.5));
+    }
   }
 
   // Candidate cells per feature, shuffled.
@@ -341,6 +387,8 @@ export function growTile(tile, t0) {
       }
       tree(0.36, 0.3, birth + 0.3, 'pine', 1.2);
       agents.walkers.push({ route: [[-0.15, -0.16], [-0.15, 0.17], [0.15, 0.17], [0.15, -0.16], [-0.15, -0.16]], monk: true });
+    } else if (f.type === 'water') {
+      riverLife(f, list);
     } else if (f.type === 'field') {
       const area = f.area;
       const open = list.filter(i => dist[i] >= 2);

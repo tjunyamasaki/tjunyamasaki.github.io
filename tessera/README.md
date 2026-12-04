@@ -20,6 +20,17 @@ Draw a tile, fit it to the kingdom, and send one of your seven followers to clai
 
 Up to five seats, each played by a person at this screen or by a bot (Easy, Steady or Cunning). The turn order is drawn at random for each game. Everyone lays the same number of tiles: the few tiles that don't divide evenly stay in the box, and a tile that fits nowhere goes back under the bag. The game saves after every turn, so you can close the page and continue later.
 
+## The River
+
+Tick **The River** before you begin (or, online, the host ticks it in the lobby) to open with a river of twelve tiles:
+
+- The spring is the first tile on the board. The other river tiles are drawn and laid first, and the lake is always the last of them. Then the rest of the land is drawn as usual, its usual starting tile shuffled in.
+- Each river tile must carry the river on from where it ends, water against water. The river may not bend the same way twice in a row, so it can never turn back into itself.
+- Nobody may stand in the water. The river splits meadows; a bridge carries a road across it. Towns, roads, the riverside abbey and meadows on river tiles score as usual.
+- The river's tiles are ordinary turns. With equal turns, everyone still lays the same number of tiles over the whole game (river and land together).
+
+The twelve tiles: spring, lake, two straight stretches, two bends, a bridge, a bend beside a road, towns on both banks, a bend round a town, a riverside abbey, and a riverside town.
+
 ## Playing online
 
 Each player can use their own device.
@@ -37,6 +48,7 @@ Each player can use their own device.
 - **V** cycles Tabletop, Map, Street and Cinematic views.
 - **T** cycles the sky: day, golden hour, night (lit windows, lanterns and fireflies) or a full day–night cycle.
 - **F** returns to the last tile.
+- Clouds and birds can each be turned off on the title screen or in the ☰ menu, which also helps slower devices.
 
 ## Themes
 
@@ -49,7 +61,7 @@ Pick a look under **Theme** on the setup screen, or from the ☰ menu mid-game (
 
 Plain ES modules, no build step.
 
-- `src/tiles.mjs`: the 72-tile land. Each tile's towns, roads and abbey are described once. Meadows, ports, edges and follower spots are derived by rasterising those shapes, so the rules and the painted artwork can never disagree.
+- `src/tiles.mjs`: the 72-tile land and the 12 river tiles. Each tile's towns, roads, abbey and water are described once. Meadows, ports, edges and follower spots are derived by rasterising those shapes, so the rules and the painted artwork can never disagree.
 - `src/game.mjs`: the deterministic rules engine (union-find over features, scoring, final scoring). A seed and the action list replay a saved game exactly.
 - `src/room.mjs`: the online table. The host's browser keeps the seats, the seed and the action list, checks each move with the rules engine and runs the bots. Everyone else rebuilds the same kingdom from the seed and the actions.
 - `src/net.js`: connects `room.mjs` to the site's shared WebRTC star (`js/starGameHost.js`, `js/guest.js`). Firebase carries only the handshake. Moves go over WebRTC data channels.

@@ -324,6 +324,14 @@ export function createWorld(canvas, { onTap, onHover, onRightTap } = {}) {
     scene.add(m);
     birds.push(m);
   }
+  // Players can turn either off; then they are hidden and their frame updates skipped.
+  const sky2 = { clouds: true, birds: true };
+  function setAmbience({ clouds: showClouds = sky2.clouds, birds: showBirds = sky2.birds } = {}) {
+    sky2.clouds = Boolean(showClouds);
+    sky2.birds = Boolean(showBirds);
+    for (const c of clouds) c.visible = sky2.clouds;
+    for (const b of birds) b.visible = sky2.birds;
+  }
 
   // ---------------------------------------------------------------- board
   const board = new T.Group();
@@ -835,7 +843,7 @@ export function createWorld(canvas, { onTap, onHover, onRightTap } = {}) {
       floes.rotation.y = now * 0.004;
     }
     updateSnow(dt, now);
-    for (const c of clouds) {
+    if (sky2.clouds) for (const c of clouds) {
       c.position.x += c.userData.speed * dt;
       if (c.position.x > cx + 22) { c.position.x = cx - 22; c.position.z = cz + (Math.random() - 0.5) * 30; }
       // Thin out clouds that drift close to the camera instead of blotting out the view.
@@ -845,7 +853,7 @@ export function createWorld(canvas, { onTap, onHover, onRightTap } = {}) {
       c.userData.mat.color.copy(cloudMat.color);
     }
     const span = Math.max(bounds.maxX - bounds.minX, bounds.maxZ - bounds.minZ) * 0.5;
-    for (const b of birds) {
+    if (sky2.birds) for (const b of birds) {
       const u = b.userData, a = now * u.sp + u.ph * TAU * 0.15;
       const r = u.r + span * 0.45;
       b.position.set(cx + Math.cos(a) * r, u.h + span * 0.08 + Math.sin(now * 0.7 + u.ph) * 0.15, cz + Math.sin(a) * r);
@@ -945,7 +953,7 @@ export function createWorld(canvas, { onTap, onHover, onRightTap } = {}) {
     get bounds() { return { ...bounds }; },
     reset, addTile, addFollower, recallFollower, celebrate, flagTown, highlight, popup, burst, wait, tween,
     showSlots, hideSlots, hotSlot, setGhost, hideGhost, showOptions, hideOptions,
-    pickCell, pickOption, setTime, onFrame: fn => listeners.push(fn),
+    pickCell, pickOption, setTime, setAmbience, onFrame: fn => listeners.push(fn),
     hasFollower: f => followerMeshes.has(f),
     setWind: w => { lifeUniforms.uWind.value = w; },
     counts: () => life.counts,

@@ -60,7 +60,9 @@
       <button id="add-seat" class="text-button add">+ Add a player</button>
       <div class="options">
         <label class="check"><input type="checkbox" id="opt-meadows" checked> <span>Meadow farmers<small>Followers lying in fields score 3 per finished town at the end</small></span></label>
+        <label class="check"><input type="checkbox" id="opt-river"> <span>The River<small>Open with a river of 12 tiles, laid first from spring to lake</small></span></label>
         <label class="check"><input type="checkbox" id="opt-hints" checked> <span>Show open spots<small>Glowing frames show where the tile fits</small></span></label>
+        <div class="sky-toggles" role="group" aria-label="Sky life"><label class="check"><input type="checkbox" id="opt-clouds" checked> <span>Clouds</span></label><label class="check"><input type="checkbox" id="opt-birds" checked> <span>Birds</span></label></div>
         <label class="select">Bot pace<select id="opt-pace"><option value="1">Relaxed</option><option value="0.55" selected>Brisk</option><option value="0.2">Quick</option></select></label>
         <label class="select">Theme<select id="opt-theme"></select></label>
         <p id="theme-blurb" class="theme-blurb"></p>
@@ -97,6 +99,7 @@
         </div>
         <div class="options">
           <label class="check"><input type="checkbox" id="lobby-meadows" checked> <span>Meadow farmers<small>Followers lying in fields score 3 per finished town at the end</small></span></label>
+          <label class="check"><input type="checkbox" id="lobby-river"> <span>The River<small>Open with a river of 12 tiles, laid first from spring to lake</small></span></label>
           <label class="select">Bot pace<select id="lobby-pace"><option value="1">Relaxed</option><option value="0.55">Brisk</option><option value="0.2">Quick</option></select></label>
         </div>
       </div>
@@ -116,9 +119,11 @@
         <p><b>Send a follower</b><span>onto the tile you just laid, if no one already holds that town, road, abbey or meadow. You have seven.</span></p>
         <p><b>Finish features to score.</b><span>Town: 2 per tile and 2 per blue shield. Road: 1 per tile. Abbey: 9 once surrounded. Followers come home when their feature is finished. Most followers takes the points; ties share them.</span></p>
         <p><b>At the end</b><span>unfinished towns score 1 per tile and shield, roads 1 per tile, abbeys 1 plus each neighbour, and meadow farmers 3 for each finished town their meadow touches.</span></p>
+        <p><b>The River</b><span>(optional) opens the game with a spring. Its tiles are laid first: each must carry the river on from where it ends, and it may not bend the same way twice in a row. The lake closes it, then the rest of the land follows. Nobody may stand in the water; towns, roads, the abbey and meadows beside it score as usual. River tiles are ordinary turns.</span></p>
         <p><b>Fair turns.</b><span>The turn order is drawn at random each game, and everyone lays the same number of tiles. Any tiles that don't share out evenly stay in the box, and a tile that fits nowhere goes back under the bag.</span></p>
-        <p><b>Look around.</b><span>Drag to move · right-drag, Q/E or two fingers to turn and tilt · scroll or pinch to zoom · V changes the view · T changes the sky.</span></p>
+        <p><b>Look around.</b><span>Drag to move · right-drag, Q/E or two fingers to turn and tilt · scroll or pinch to zoom · V changes the view · T changes the sky. Clouds and birds can be turned off below.</span></p>
       </div>
+      <div class="sky-toggles menu-sky" role="group" aria-label="Sky life"><label class="check"><input type="checkbox" id="menu-clouds" checked> <span>Clouds</span></label><label class="check"><input type="checkbox" id="menu-birds" checked> <span>Birds</span></label></div>
       <label class="select menu-theme">Theme<select id="menu-theme"></select></label>
       <button id="menu-close" class="primary">Back to the kingdom <span>↗</span></button>
       <button id="menu-new" class="text-button">Start a new game</button>

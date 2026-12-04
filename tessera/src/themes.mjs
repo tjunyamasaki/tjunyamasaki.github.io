@@ -13,6 +13,9 @@ const KINGDOM = {
     abbey: '#e8dfc6', abbeyLine: '#c9b994', plaza: '#d2b98d',
     flowers: ['#fff4d6', '#f6d24a', '#e889b5', '#b49cf0'],
     speck: 0.88, drifts: false,
+    // The River: deep and shallow water, foam, banks and bridges.
+    waterDeep: '#2f78a8', waterShallow: '#5fb4cf', foam: '#d9f2f4', bank: '#b9a46f', bankGrass: '#6f9a45',
+    plank: '#9a6b43', plankB: '#7c5232', parapet: '#cdbb95',
   },
   life: {
     walls: ['#f1e6cc', '#ead6ad', '#e2c9a0', '#f5eddc', '#dcb994', '#e9dcc0'],
@@ -41,6 +44,7 @@ const KINGDOM = {
     clothes: ['#b5483d', '#3f6fb5', '#d7a933', '#5f8d4e', '#7d5aa6', '#c97b3b', '#e9e1cf', '#556070'],
     monk: '#6b4f3a', hat: null,
     smoke: { color: '#f4f2ee', emissive: '#55524c', opacity: 0.32 },
+    reeds: ['#6f8f3a', '#86a24a', '#5c7d34'], frozenRiver: false,
     fireflies: true, snowmen: false, ponds: false,
   },
   world: {
@@ -82,6 +86,9 @@ const FROST = {
     abbey: '#eef2f6', abbeyLine: '#bcc7d3', plaza: '#d3dae2',
     flowers: ['#8a95a3', '#6d7886', '#b7dcf5', '#c2303a'],
     speck: 0.95, drifts: true,
+    // The river freezes: blue ice with white cracks, between snowy banks.
+    waterDeep: '#86bcd8', waterShallow: '#bfe0ef', foam: '#f4fbfe', bank: '#cfd9e3', bankGrass: '#e3ebf3',
+    plank: '#6e5040', plankB: '#55392b', parapet: '#dde3ea',
   },
   life: {
     // Falu-red, ochre and tarred timber houses under thick snow.
@@ -111,6 +118,7 @@ const FROST = {
     clothes: ['#8b2a2a', '#2e4f7a', '#e7e3da', '#3e5d4a', '#6a4a7a', '#c56a2a', '#1f2f45', '#b22a3a'],
     monk: '#3a4250', hat: ['#c8323a', '#f4f7fb'],
     smoke: { color: '#f7f8fa', emissive: '#6a6f78', opacity: 0.5 },
+    reeds: ['#c9b48a', '#b39d72', '#e6eef5'], frozenRiver: true,
     fireflies: false, snowmen: true, ponds: true,
   },
   world: {

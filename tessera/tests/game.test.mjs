@@ -139,8 +139,8 @@ test('bots finish a whole game and beat random play', () => {
   assert.equal(botWins, 2);
 });
 
-test('every tile type can appear in a legal spot next to the start', () => {
-  for (const t of TILE_TYPES) {
+test('every land tile type can appear in a legal spot next to the start', () => {
+  for (const t of TILE_TYPES.filter(t => !t.river)) {
     const g = createGame({ players: players(2), seed: 1 });
     g.tile = t.index;
     assert.ok(legalPlacements(g).length > 0, t.id);

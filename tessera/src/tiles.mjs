@@ -12,6 +12,7 @@ export const SIDE_NAMES = ['north', 'east', 'south', 'west'];
 export const DX = [0, 1, 0, -1];
 export const DY = [-1, 0, 1, 0];
 const ROAD_HALF = 0.062;
+const WATER_HALF = 0.088;
 const PORT_T = [1 / 6, 1 / 2, 5 / 6];
 
 // Counts follow the classic 72-tile land; D is also the starting tile.
@@ -43,6 +44,24 @@ const DEFS = [
 ];
 
 export const START_TILE = 'D';
+
+// The River: twelve tiles laid before the rest of the land. `water` lists the
+// sides the river flows through (one side for the spring and the lake, which
+// end in a pool). `tight` pulls a bend into its corner to make room for an abbey.
+const RIVER_DEFS = [
+  { id: 'RS', name: 'Spring', count: 1, river: true, water: [2], pool: 0.11, spring: true },
+  { id: 'RL', name: 'Lake', count: 1, river: true, water: [0], pool: 0.27, lake: true },
+  { id: 'RA', name: 'River', count: 2, river: true, water: [1, 3], wiggle: 0.035 },
+  { id: 'RB', name: 'River bend', count: 2, river: true, water: [2, 3] },
+  { id: 'RC', name: 'River bridge', count: 1, river: true, water: [0, 2], roads: [[1, 3]] },
+  { id: 'RD', name: 'River bend & road', count: 1, river: true, water: [2, 3], roads: [[0, 1]] },
+  { id: 'RE', name: 'Towns on both banks', count: 1, river: true, water: [0, 2], cities: [{ sides: [1] }, { sides: [3] }] },
+  { id: 'RF', name: 'River bend & town', count: 1, river: true, water: [2, 3], cities: [{ sides: [0, 1] }] },
+  { id: 'RG', name: 'River abbey', count: 1, river: true, water: [2, 3], tight: 0.8, monastery: true, roads: [[0]] },
+  { id: 'RH', name: 'Riverside town', count: 1, river: true, water: [1, 3], wiggle: 0.03, cities: [{ sides: [0] }] },
+];
+export const SPRING_TILE = 'RS';
+export const LAKE_TILE = 'RL';
 
 const clamp01 = x => Math.min(1, Math.max(0, x));
 export const sideDist = (s, u, v) => (s === 0 ? v : s === 1 ? 1 - u : s === 2 ? 1 - v : u);
@@ -97,6 +116,31 @@ export function roadPath(sides, steps = 16) {
   return pts;
 }
 
+/** Polyline for the river: side to side (bending through, or tight into, the corner), or side to pool. */
+export function waterPath(def, steps = 24) {
+  const sides = def.water;
+  const a = sideMid(sides[0]);
+  const pts = [];
+  if (sides.length === 1) {
+    for (let i = 0; i <= steps; i++) { const t = i / steps; pts.push([a[0] + (0.5 - a[0]) * t, a[1] + (0.5 - a[1]) * t]); }
+    return pts;
+  }
+  const b = sideMid(sides[1]);
+  let c = [0.5, 0.5];
+  if ((sides[0] + 2) % 4 !== sides[1] && def.tight) {
+    const corner = [a[0] + b[0] - 0.5, a[1] + b[1] - 0.5];
+    c = [0.5 + (corner[0] - 0.5) * def.tight, 0.5 + (corner[1] - 0.5) * def.tight];
+  }
+  // Straight rivers meander a little; the wiggle vanishes at both edges and the middle.
+  const nx = -(b[1] - a[1]), ny = b[0] - a[0], nl = Math.hypot(nx, ny) || 1;
+  for (let i = 0; i <= steps; i++) {
+    const t = i / steps, m = 1 - t;
+    const w = (def.wiggle || 0) * Math.sin(2 * Math.PI * t);
+    pts.push([m * m * a[0] + 2 * m * t * c[0] + t * t * b[0] + nx / nl * w, m * m * a[1] + 2 * m * t * c[1] + t * t * b[1] + ny / nl * w]);
+  }
+  return pts;
+}
+
 function distToPolyline(pts, u, v) {
   let best = Infinity;
   for (let i = 1; i < pts.length; i++) {
@@ -113,7 +157,7 @@ function distToPolyline(pts, u, v) {
  * What lies at a point of a tile type's artwork: city/road (with index into
  * def.cities / def.roads), the abbey grounds, the junction square, or meadow.
  */
-export function classify(def, u, v, paths = def.roadPaths) {
+export function classify(def, u, v, paths = def.roadPaths, river = def.waterPath) {
   const cities = def.cities || [];
   for (let i = 0; i < cities.length; i++) if (inCity(cities[i].sides, u, v)) return { kind: 'city', index: i };
   if (def.monastery && Math.abs(u - 0.5) < 0.17 && Math.abs(v - 0.5) < 0.17) return { kind: 'monastery', index: 0 };
@@ -123,6 +167,13 @@ export function classify(def, u, v, paths = def.roadPaths) {
     const d = distToPolyline(paths[i], u, v);
     if (d < ROAD_HALF) return { kind: 'road', index: i, edge: d / ROAD_HALF };
   }
+  // Water comes after roads, so a road crossing the river runs over a bridge.
+  if (river) {
+    const pool = def.pool ? Math.hypot(u - 0.5, v - 0.5) / def.pool : Infinity;
+    if (pool < 1) return { kind: 'water', index: 0, edge: pool, pool: true };
+    const d = distToPolyline(river, u, v);
+    if (d < WATER_HALF) return { kind: 'water', index: 0, edge: d / WATER_HALF };
+  }
   return { kind: 'field', index: -1 };
 }
 
@@ -131,21 +182,26 @@ const BLOCK = -2, OPEN = -1;
 function deriveTile(def, typeIndex) {
   const cities = def.cities || [], roads = def.roads || [];
   const roadPaths = roads.map(sides => roadPath(sides));
-  const base = { ...def, cities, roads, roadPaths };
+  const waterPathPts = def.water ? waterPath(def) : null;
+  const base = { ...def, cities, roads, roadPaths, waterPath: waterPathPts, river: !!def.river };
   const features = [];
   cities.forEach((c, i) => features.push({ type: 'city', sides: c.sides.slice(), shield: !!c.shield, ports: [], index: i }));
   roads.forEach((r, i) => features.push({ type: 'road', sides: r.slice(), ports: [], index: i }));
   const monasteryFeature = def.monastery ? features.push({ type: 'monastery', sides: [], ports: [] }) - 1 : -1;
+  // The river is a feature too, so it connects tile to tile and splits meadows,
+  // but nobody may stand in it and it never scores.
+  const waterFeature = def.water ? features.push({ type: 'water', sides: def.water.slice(), ports: [] }) - 1 : -1;
   const roadOffset = cities.length;
 
   const labels = new Int16Array(RES * RES);
   for (let y = 0; y < RES; y++) {
     for (let x = 0; x < RES; x++) {
-      const c = classify(base, (x + 0.5) / RES, (y + 0.5) / RES, roadPaths);
+      const c = classify(base, (x + 0.5) / RES, (y + 0.5) / RES, roadPaths, waterPathPts);
       labels[y * RES + x] = c.kind === 'city' ? c.index
         : c.kind === 'road' ? roadOffset + c.index
           : c.kind === 'monastery' ? monasteryFeature
-            : c.kind === 'junction' ? BLOCK : OPEN;
+            : c.kind === 'water' ? waterFeature
+              : c.kind === 'junction' ? BLOCK : OPEN;
     }
   }
 
@@ -206,11 +262,12 @@ function deriveTile(def, typeIndex) {
     }
     if (features[a].type !== 'field' || features[c].type !== 'field') throw new Error(`Tile ${def.id}: side ${s} has a broken meadow`);
     if (mid === 'road') return 'R';
+    if (mid === 'water') return 'W';
     if (mid === 'field') return 'F';
     throw new Error(`Tile ${def.id}: side ${s} middle is ${mid}`);
   });
   for (const f of features) {
-    if (f.type === 'city' || f.type === 'road') {
+    if (f.type === 'city' || f.type === 'road' || f.type === 'water') {
       for (const s of f.sides) if (portFeature[s * 3 + 1] !== features.indexOf(f)) throw new Error(`Tile ${def.id}: ${f.type} misses side ${s}`);
     }
   }
@@ -250,15 +307,17 @@ function deriveTile(def, typeIndex) {
 
   return {
     ...base, index: typeIndex, features, portFeature, edges, labels,
-    monasteryFeature,
+    monasteryFeature, waterFeature,
     shields: cities.filter(c => c.shield).length,
   };
 }
 
-export const TILE_TYPES = DEFS.map(deriveTile);
+// River tiles come after the land so the land's type indices (and so every
+// saved game's bag) stay exactly as they were.
+export const TILE_TYPES = [...DEFS, ...RIVER_DEFS].map(deriveTile);
 export const TYPE_BY_ID = Object.fromEntries(TILE_TYPES.map(t => [t.id, t]));
 
-/** Edge letter ('C' | 'R' | 'F') a rotated tile shows on a world side. */
+/** Edge letter ('C' | 'R' | 'F' | 'W') a rotated tile shows on a world side. */
 export const edgeAt = (type, rot, side) => type.edges[(side - rot + 4) % 4];
 /** Local feature index behind a world port on a rotated tile. */
 export const featureAtPort = (type, rot, port) => type.portFeature[(port - 3 * rot + 12) % 12];
@@ -271,8 +330,21 @@ export function rotatePoint(u, v, rot) {
 export const labelAt = (type, x, y) => type.labels[y * RES + x];
 
 /** The full shuffled-before bag of tile type indices, minus the starting tile. */
-export function tileBag() {
+export function tileBag({ withStart = false } = {}) {
   const bag = [];
-  for (const t of TILE_TYPES) for (let i = 0; i < t.count - (t.id === START_TILE ? 1 : 0); i++) bag.push(t.index);
+  for (const t of TILE_TYPES) {
+    if (t.river) continue;
+    for (let i = 0; i < t.count - (t.id === START_TILE && !withStart ? 1 : 0); i++) bag.push(t.index);
+  }
+  return bag;
+}
+
+/** The river tiles still to be drawn once the spring is down: everything but the spring and the lake. */
+export function riverBag() {
+  const bag = [];
+  for (const t of TILE_TYPES) {
+    if (!t.river || t.id === SPRING_TILE || t.id === LAKE_TILE) continue;
+    for (let i = 0; i < t.count; i++) bag.push(t.index);
+  }
   return bag;
 }

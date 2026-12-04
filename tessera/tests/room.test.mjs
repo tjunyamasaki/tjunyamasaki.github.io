@@ -181,3 +181,23 @@ test('a saved table restores with everyone but the host away', () => {
   placeTile(e, m.x, m.y, m.rot);
   assert.ok(Array.isArray(followerOptions(e)));
 });
+
+test('the host can open the game with the river, and every client gets it', () => {
+  const g = table('b');
+  room.applyAction(g, 'b', { action: 'options', river: true });
+  assert.equal(g.river, false, 'only the host sets the table');
+  room.applyAction(g, HOST_ID, { action: 'options', river: true });
+  assert.equal(room.snapshotFor(g, 'b').river, true);
+  room.applyAction(g, HOST_ID, { action: 'start', seed: 31 });
+  const snap = room.snapshotFor(g, 'b');
+  assert.equal(snap.game.river, true);
+  const copy = restoreGame(snap.game, snap.actions);
+  assert.equal(copy.tiles[0].type, room.engineOf(g).tiles[0].type);
+  assert.ok(copy.flow, 'the river is still flowing');
+  const me = turnPid(g);
+  const [m] = legalPlacements(room.engineOf(g));
+  room.applyAction(g, me, { action: 'tile', x: m.x, y: m.y, rot: m.rot });
+  room.applyAction(g, me, { action: 'follower', f: null });
+  assert.equal(g.actions.length, 2);
+  assert.deepEqual(restoreGame(g.game, g.actions).flow, room.engineOf(g).flow);
+});

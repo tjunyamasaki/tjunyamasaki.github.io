@@ -5,6 +5,7 @@ import { createGame, restoreGame, legalPlacements, placeTile, placeFollower, fol
 import { chooseMove } from './ai.mjs';
 import { drawCard } from './art.js';
 import { VIEWS } from './camera.js';
+import { THEMES } from './themes.mjs';
 
 const $ = id => document.getElementById(id);
 const SAVE_KEY = 'tessera.save.v1';
@@ -29,8 +30,9 @@ const settings = Object.assign({
     { name: 'Brann', color: COLORS[1], kind: 'normal' },
     { name: 'Wren', color: COLORS[2], kind: 'normal' },
   ],
-  meadows: true, hints: true, pace: 0.55, time: 'day', sound: true, view: 'tabletop',
+  meadows: true, hints: true, pace: 0.55, time: 'day', sound: true, view: 'tabletop', theme: 'kingdom',
 }, store.get(SETTINGS_KEY, {}));
+if (!THEMES[settings.theme]) settings.theme = 'kingdom';
 const saveSettings = () => store.set(SETTINGS_KEY, settings);
 
 const audio = createAudio();
@@ -154,6 +156,7 @@ function setBar({ who, hint, mode }) {
 
 // ------------------------------------------------------------------ turns
 async function beginTurn() {
+  flushTheme();
   if (g.phase === 'over') return finish();
   const p = player();
   pending = null;
@@ -264,6 +267,7 @@ async function confirmTile() {
 }
 
 function followerStep() {
+  flushTheme();
   options = followerOptions(g);
   if (!options.length) {
     if (player().followers === 0) feed(`${nameTag(player())} has no followers left.`, player().color);
@@ -361,6 +365,7 @@ async function playEvents(events) {
 }
 
 function finish() {
+  flushTheme();
   ui = 'over';
   world.hideSlots(); world.hideGhost(); world.hideOptions();
   shown = g.players.map(p => p.score);
@@ -435,6 +440,45 @@ $('opt-meadows').onchange = e => { settings.meadows = e.target.checked; saveSett
 $('opt-hints').onchange = e => { settings.hints = e.target.checked; saveSettings(); };
 $('opt-pace').onchange = e => { settings.pace = Number(e.target.value); saveSettings(); };
 
+// ------------------------------------------------------------------ theme
+// A per-device look: the game itself never changes, so online tables don't sync it.
+for (const sel of [$('opt-theme'), $('menu-theme')]) {
+  sel.innerHTML = Object.values(THEMES).map(t => `<option value="${t.id}">${t.label}</option>`).join('');
+  sel.onchange = e => applyTheme(e.target.value);
+}
+let themeQueued = null;
+function showTheme() {
+  $('opt-theme').value = $('menu-theme').value = settings.theme;
+  $('theme-blurb').textContent = THEMES[settings.theme].blurb;
+  document.documentElement.dataset.theme = settings.theme;
+}
+function applyTheme(id) {
+  if (!THEMES[id]) return;
+  settings.theme = id;
+  saveSettings();
+  showTheme();
+  // Mid-animation the board is still changing hands; redraw at the next calm moment.
+  if (ui === 'anim' || ui === 'bot' || pumping) { themeQueued = id; return; }
+  redrawTheme();
+}
+function flushTheme() {
+  if (themeQueued == null) return;
+  themeQueued = null;
+  redrawTheme();
+}
+/** Swap the look and lay the same board again, putting back whatever this turn was showing. */
+function redrawTheme() {
+  world.setTheme(settings.theme);
+  if (ui === 'title' || ui === 'lobby' || !g) { demo(); return; }
+  rebuildWorld();
+  if (ui === 'place') {
+    if (settings.hints) world.showSlots([...byCell.keys()].map(k => k.split(',').map(Number)), player().color);
+    if (pending) world.setGhost(g.tile, pending.x, pending.y, pending.rot, { valid: true, locked: true, snap: true });
+    hovered = null;
+  } else if (ui === 'follower') world.showOptions(options, g.last, player().color);
+  if (g.phase !== 'over') showCard();
+}
+
 function toPlayers(seats) {
   return seats.map(s => ({ name: s.name, color: s.color, kind: s.kind === 'human' ? 'human' : 'bot', level: s.kind === 'human' ? 'normal' : s.kind }));
 }
@@ -495,6 +539,7 @@ function rebuildWorld() {
 }
 
 function showSetup() {
+  themeQueued = null;
   ui = 'title';
   g = null;
   $('turnbar').hidden = true;
@@ -962,6 +1007,8 @@ world.onFrame(() => {
 document.addEventListener('visibilitychange', () => audio.suspend(document.hidden));
 
 // ------------------------------------------------------------------ boot
+world.setTheme(settings.theme);
+showTheme();
 applyTime();
 $('sound').setAttribute('aria-pressed', String(settings.sound));
 $('loading').hidden = true;

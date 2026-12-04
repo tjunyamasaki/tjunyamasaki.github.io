@@ -5,6 +5,7 @@ import { TILE_TYPES, rotatePoint, RES } from './tiles.mjs';
 import { tileCanvas, featureMask } from './art.js';
 import { growTile, createLife, lifeUniforms, TOP } from './life.js';
 import { createRig } from './camera.js';
+import { activeTheme, setActiveTheme } from './themes.mjs';
 
 const TAU = Math.PI * 2;
 const easeOutBack = k => { const c1 = 1.70158, c3 = c1 + 1, m = k - 1; return 1 + c3 * m * m * m + c1 * m * m; };
@@ -17,20 +18,11 @@ const easeOutBounce = k => {
   return n * (k -= 2.625 / d) * k + 0.984375;
 };
 
-// Sky keyframes around a day: phase 0 is late morning.
-const SKY = [
-  { p: 0.0, elev: 0.95, sun: '#fff4e0', sunI: 2.6, hemiS: '#cfe6ff', hemiG: '#5a6e3a', hemiI: 1.25, top: '#5e9ee0', hor: '#cfe4f2', night: 0, sea: '#3f93a8' },
-  { p: 0.2, elev: 0.55, sun: '#ffe2b0', sunI: 2.4, hemiS: '#d8e4f5', hemiG: '#5e6a3c', hemiI: 1.1, top: '#6aa0d8', hor: '#f0dcc0', night: 0, sea: '#3b8ba0' },
-  { p: 0.3, elev: 0.2, sun: '#ffb070', sunI: 2.1, hemiS: '#f2c9a8', hemiG: '#5a4a3a', hemiI: 0.85, top: '#5a74b8', hor: '#f6b27e', night: 0.25, sea: '#3a6f8a' },
-  { p: 0.38, elev: 0.06, sun: '#ff8a5a', sunI: 1.2, hemiS: '#9a8ab8', hemiG: '#3a3040', hemiI: 0.6, top: '#2f3f78', hor: '#d98a74', night: 0.65, sea: '#2b4d6c' },
-  { p: 0.48, elev: 0.75, sun: '#a9c4ff', sunI: 0.75, hemiS: '#6a80bb', hemiG: '#232a3a', hemiI: 0.7, top: '#0c1530', hor: '#26355e', night: 1, sea: '#15304a' },
-  { p: 0.72, elev: 0.75, sun: '#a9c4ff', sunI: 0.75, hemiS: '#6a80bb', hemiG: '#232a3a', hemiI: 0.7, top: '#0c1530', hor: '#26355e', night: 1, sea: '#15304a' },
-  { p: 0.84, elev: 0.12, sun: '#ffb4a0', sunI: 1.3, hemiS: '#b8a8d0', hemiG: '#40384a', hemiI: 0.7, top: '#4a5ea8', hor: '#f0b8a0', night: 0.45, sea: '#2f5a78' },
-  { p: 0.93, elev: 0.5, sun: '#ffe9c8', sunI: 2.2, hemiS: '#d5e3f8', hemiG: '#566a3a', hemiI: 1.05, top: '#5f98d8', hor: '#e6e0d0', night: 0, sea: '#3b8ba0' },
-];
+// Sky keyframes around a day (phase 0 is late morning) live in each theme.
 export const TIMES = { day: 0.04, golden: 0.27, night: 0.6, cycle: null };
 
 function skyAt(p) {
+  const SKY = activeTheme().world.sky;
   p = ((p % 1) + 1) % 1;
   let a = SKY[SKY.length - 1], b = SKY[0], k = 0;
   for (let i = 0; i < SKY.length; i++) {
@@ -73,14 +65,54 @@ function meepleGeometry() {
   return g;
 }
 
+/** Frost's piece: a little hooded traveller in a flared cloak, turned on a lathe. */
+function hoodedGeometry() {
+  const pts = [
+    [0, 0], [0.4, 0], [0.43, 0.05], [0.38, 0.16], [0.31, 0.38], [0.27, 0.52], [0.31, 0.58], [0.3, 0.63],
+    [0.22, 0.67], [0.25, 0.74], [0.27, 0.84], [0.23, 0.95], [0.14, 1.04], [0.05, 1.12], [0, 1.15],
+  ].map(([r, y]) => new T.Vector2(r, y));
+  const g = new T.LatheGeometry(pts, 28);
+  const pos = g.attributes.position, shade = [];
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+    // Hollow out a shadowed cowl where the face would be, so the hood reads from the front…
+    const ang = Math.atan2(x, z);
+    let k = 0;
+    if (Math.abs(ang) < 1 && y > 0.68 && y < 0.96) {
+      k = Math.cos(ang * Math.PI / 2) * Math.sin((y - 0.68) / 0.28 * Math.PI);
+      pos.setX(i, x * (1 - 0.4 * k));
+      pos.setZ(i, z * (1 - 0.4 * k));
+    }
+    // A belt of rope at the waist.
+    const v = k > 0.25 ? 0.16 : Math.abs(y - 0.5) < 0.03 ? 0.7 : 1;
+    shade.push(v, v, v);
+    // …and fold the peak back so it is a hood, not a cone.
+    if (y > 0.9) pos.setZ(i, pos.getZ(i) - (y - 0.9) * 0.9);
+  }
+  g.setAttribute('color', new T.Float32BufferAttribute(shade, 3));
+  g.scale(0.165, 0.165, 0.165);
+  g.computeVertexNormals();
+  return g;
+}
+
+/** The follower shape for a theme, the outline's stretch, and how high it rests when lying in a field. */
+function pieceGeometry(shape) {
+  const piece = shape === 'hooded'
+    ? { geo: hoodedGeometry(), stretch: [1.14, 1.06, 1.14], lie: 0.07 }
+    : { geo: meepleGeometry(), stretch: [1.13, 1.07, 1.3], lie: 0.032 };
+  // Pieces are drawn with vertex colours (the hood's shadowed face); plain shapes are all white.
+  if (!piece.geo.attributes.color) piece.geo.setAttribute('color', new T.Float32BufferAttribute(new Float32Array(piece.geo.attributes.position.count * 3).fill(1), 3));
+  return piece;
+}
+
 /** A slightly fatter copy, drawn inside-out in a pale colour: an outline round each follower. */
-function outlineGeometry(geo) {
+function outlineGeometry(geo, stretch = [1.13, 1.07, 1.3]) {
   const g = geo.clone();
   g.computeBoundingBox();
   const c = new T.Vector3();
   g.boundingBox.getCenter(c);
   g.translate(-c.x, -c.y, -c.z);
-  g.scale(1.13, 1.07, 1.3);
+  g.scale(...stretch);
   g.translate(c.x, c.y, c.z);
   return g;
 }
@@ -133,14 +165,25 @@ export function createWorld(canvas, { onTap, onHover, onRightTap } = {}) {
   const rig = createRig(camera, canvas, { onTap, onHover, onRightTap });
 
   // ---------------------------------------------------------------- sky
-  const skyUniforms = { uTop: { value: new T.Color() }, uHorizon: { value: new T.Color() }, uSunDir: { value: new T.Vector3(0, 1, 0) }, uSunColor: { value: new T.Color() }, uNight: { value: 0 } };
+  const skyUniforms = { uTop: { value: new T.Color() }, uHorizon: { value: new T.Color() }, uSunDir: { value: new T.Vector3(0, 1, 0) }, uSunColor: { value: new T.Color() }, uNight: { value: 0 }, uAurora: { value: 0 }, uTime: lifeUniforms.uTime };
   const sky = new T.Mesh(new T.SphereGeometry(180, 32, 16), new T.ShaderMaterial({
     side: T.BackSide, depthWrite: false, fog: false, uniforms: skyUniforms,
     vertexShader: 'varying vec3 vDir; void main(){ vDir = normalize(position); vec4 p = projectionMatrix * modelViewMatrix * vec4(position, 1.0); gl_Position = p.xyww; }',
-    fragmentShader: `uniform vec3 uTop; uniform vec3 uHorizon; uniform vec3 uSunDir; uniform vec3 uSunColor; uniform float uNight; varying vec3 vDir;
+    fragmentShader: `uniform vec3 uTop; uniform vec3 uHorizon; uniform vec3 uSunDir; uniform vec3 uSunColor; uniform float uNight; uniform float uAurora; uniform float uTime; varying vec3 vDir;
       void main(){ float h = vDir.y; vec3 col = h > 0.0 ? mix(uHorizon, uTop, pow(clamp(h, 0.0, 1.0), 0.55)) : uHorizon * 0.92;
         float d = max(dot(normalize(vDir), normalize(uSunDir)), 0.0);
         col += uSunColor * (pow(d, 900.0) * 3.0 * (1.0 - uNight * 0.5) + pow(d, 12.0) * 0.18);
+        if (uAurora > 0.001 && h > 0.0) {
+          // Northern lights: folded curtains, green at the hem fading to violet above.
+          float a = atan(vDir.z, vDir.x);
+          float fold = sin(a * 3.0 + sin(a * 5.0 + uTime * 0.07) * 1.2 + uTime * 0.03);
+          float hem = 0.09 + fold * 0.05;
+          float band = smoothstep(hem - 0.03, hem + 0.01, h) * smoothstep(hem + 0.42, hem + 0.06, h);
+          float rays = 0.55 + 0.45 * sin(a * 60.0 + fold * 6.0 + uTime * 0.4);
+          float body = band * rays * (0.6 + 0.4 * sin(a * 2.0 - uTime * 0.05));
+          vec3 tint = mix(vec3(0.25, 1.0, 0.6), vec3(0.6, 0.35, 1.0), smoothstep(hem, hem + 0.32, h));
+          col += tint * body * uAurora * 0.55;
+        }
         gl_FragColor = vec4(col, 1.0);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
@@ -170,21 +213,84 @@ export function createWorld(canvas, { onTap, onHover, onRightTap } = {}) {
   scene.add(sun, sun.target);
 
   // ---------------------------------------------------------------- sea
-  const seaUniforms = { uTime: lifeUniforms.uTime };
+  const seaUniforms = { uTime: lifeUniforms.uTime, uWave: { value: 1 } };
   const seaMat = new T.MeshStandardMaterial({ color: '#3f93a8', roughness: 0.32, metalness: 0.05, flatShading: true });
   seaMat.onBeforeCompile = s => {
     s.uniforms.uTime = seaUniforms.uTime;
-    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nuniform float uTime;')
+    s.uniforms.uWave = seaUniforms.uWave;
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nuniform float uTime; uniform float uWave;')
       .replace('#include <begin_vertex>', `vec3 transformed = vec3(position);
         vec4 wp = modelMatrix * vec4(position, 1.0);
         float edge = smoothstep(19.0, 15.0, max(abs(position.x), abs(position.z)));
-        transformed.y += edge * (sin(wp.x * 1.4 + uTime * 0.9) * 0.022 + sin(wp.z * 1.15 - uTime * 0.75) * 0.022 + sin((wp.x + wp.z) * 2.6 + uTime * 1.7) * 0.01);`);
+        transformed.y += uWave * edge * (sin(wp.x * 1.4 + uTime * 0.9) * 0.022 + sin(wp.z * 1.15 - uTime * 0.75) * 0.022 + sin((wp.x + wp.z) * 2.6 + uTime * 1.7) * 0.01);`);
   };
   const sea = new T.Mesh(new T.PlaneGeometry(40, 40, 100, 100).rotateX(-Math.PI / 2), seaMat);
   sea.position.y = -0.04;
   const farSea = new T.Mesh(new T.PlaneGeometry(800, 800).rotateX(-Math.PI / 2), seaMat);
   farSea.position.y = -0.045;
   scene.add(sea, farSea);
+
+  // ------------------------------------------------- ice floes & snowfall
+  // Only some themes show these; setTheme() toggles them.
+  const FLOES = 150;
+  const floes = new T.InstancedMesh(new T.DodecahedronGeometry(1, 0), new T.MeshStandardMaterial({ color: '#eef5fa', roughness: 0.5, flatShading: true }), FLOES);
+  {
+    const d = new T.Object3D();
+    for (let i = 0; i < FLOES; i++) {
+      const a = Math.random() * TAU, r = 2 + Math.pow(Math.random(), 0.7) * 17;
+      d.position.set(Math.cos(a) * r, -0.035, Math.sin(a) * r);
+      const w = 0.05 + Math.pow(Math.random(), 2) * 0.28;
+      d.scale.set(w, 0.025, w * (0.5 + Math.random() * 0.6));
+      d.rotation.set(Math.random() * 0.2, Math.random() * TAU, Math.random() * 0.2);
+      d.updateMatrix();
+      floes.setMatrixAt(i, d.matrix);
+    }
+  }
+  floes.receiveShadow = true;
+  floes.visible = false;
+  scene.add(floes);
+
+  const SNOW = lowPower ? 600 : 1100;
+  const snowPos = new Float32Array(SNOW * 3), snowDrift = new Float32Array(SNOW);
+  for (let i = 0; i < SNOW; i++) {
+    snowPos[i * 3] = Math.random() - 0.5; snowPos[i * 3 + 1] = Math.random(); snowPos[i * 3 + 2] = Math.random() - 0.5;
+    snowDrift[i] = 0.6 + Math.random() * 0.8;
+  }
+  const snowGeo = new T.BufferGeometry();
+  snowGeo.setAttribute('position', new T.BufferAttribute(snowPos, 3).setUsage(T.DynamicDrawUsage));
+  const flakeTex = (() => {
+    const c = document.createElement('canvas');
+    c.width = c.height = 32;
+    const x = c.getContext('2d'), gr = x.createRadialGradient(16, 16, 0, 16, 16, 16);
+    gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.45, 'rgba(255,255,255,0.75)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+    x.fillStyle = gr; x.fillRect(0, 0, 32, 32);
+    const t = new T.CanvasTexture(c);
+    t.colorSpace = T.SRGBColorSpace;
+    return t;
+  })();
+  const snowMat = new T.PointsMaterial({ map: flakeTex, color: '#ffffff', size: 0.05, transparent: true, opacity: 0.9, depthWrite: false, fog: false });
+  const snow = new T.Points(snowGeo, snowMat);
+  snow.frustumCulled = false;
+  snow.visible = false;
+  scene.add(snow);
+  function updateSnow(dt, t) {
+    if (!snow.visible) return;
+    // A box of falling flakes that travels with the camera's target and zoom.
+    const w = Math.max(4, rig.dist * 1.6), h = Math.max(2.5, rig.dist * 0.9);
+    snow.scale.set(w, h, w);
+    snow.position.set(rig.target.x, TOP, rig.target.z);
+    snowMat.size = Math.min(0.14, Math.max(0.03, rig.dist * 0.0055));
+    const fall = 0.32 * dt / h, sway = dt / w;
+    for (let i = 0; i < SNOW; i++) {
+      const k = i * 3;
+      let y = snowPos[k + 1] - fall * snowDrift[i];
+      if (y < 0) { y += 1; snowPos[k] = Math.random() - 0.5; snowPos[k + 2] = Math.random() - 0.5; }
+      snowPos[k + 1] = y;
+      snowPos[k] += Math.sin(t * 0.8 + i) * 0.06 * sway;
+      snowPos[k + 2] += Math.cos(t * 0.6 + i * 1.3) * 0.04 * sway;
+    }
+    snowGeo.attributes.position.needsUpdate = true;
+  }
 
   // ------------------------------------------------------- clouds & birds
   const cloudMat = new T.MeshStandardMaterial({ color: '#ffffff', roughness: 1, flatShading: true, transparent: true, opacity: 0.94 });
@@ -223,19 +329,20 @@ export function createWorld(canvas, { onTap, onHover, onRightTap } = {}) {
   const board = new T.Group();
   scene.add(board);
   const life = createLife(scene);
-  const boxGeo = (() => {
-    const g = new T.BoxGeometry(0.996, 0.6, 0.996, 1, 3, 1);
-    g.translate(0, TOP - 0.3, 0);
-    const pos = g.attributes.position, col = [];
-    const top = new T.Color('#7b6a49'), mid = new T.Color('#5d4c36'), low = new T.Color('#3a3026');
+  const boxGeo = new T.BoxGeometry(0.996, 0.6, 0.996, 1, 3, 1);
+  boxGeo.translate(0, TOP - 0.3, 0);
+  /** Paint the tile's sides: a strip of turf over earth that darkens downward. */
+  function paintBox({ turf, top: topHex, mid: midHex, low: lowHex }) {
+    const pos = boxGeo.attributes.position, col = [];
+    const top = new T.Color(topHex), mid = new T.Color(midHex), low = new T.Color(lowHex);
     for (let i = 0; i < pos.count; i++) {
       const k = (TOP - pos.getY(i)) / 0.6;
-      const c = k < 0.05 ? new T.Color('#5d8a3b') : k < 0.5 ? top.clone().lerp(mid, k * 2) : mid.clone().lerp(low, (k - 0.5) * 2);
+      const c = k < 0.05 ? new T.Color(turf) : k < 0.5 ? top.clone().lerp(mid, k * 2) : mid.clone().lerp(low, (k - 0.5) * 2);
       col.push(c.r, c.g, c.b);
     }
-    g.setAttribute('color', new T.Float32BufferAttribute(col, 3));
-    return g;
-  })();
+    boxGeo.setAttribute('color', new T.Float32BufferAttribute(col, 3));
+  }
+  paintBox(activeTheme().world.box);
   const boxMat = new T.MeshStandardMaterial({ vertexColors: true, roughness: 1, flatShading: true });
   const topGeo = new T.PlaneGeometry(0.996, 0.996).rotateX(-Math.PI / 2);
   const topMats = new Map();
@@ -248,12 +355,13 @@ export function createWorld(canvas, { onTap, onHover, onRightTap } = {}) {
     }
     return topMats.get(type);
   };
-  const meepleGeo = meepleGeometry();
-  const outlineGeo = outlineGeometry(meepleGeo);
-  const outlineMat = new T.MeshBasicMaterial({ color: '#fff6dc', side: T.BackSide, toneMapped: false });
+  let piece = pieceGeometry(activeTheme().piece.shape);
+  let meepleGeo = piece.geo;
+  let outlineGeo = outlineGeometry(meepleGeo, piece.stretch);
+  const outlineMat = new T.MeshBasicMaterial({ color: activeTheme().piece.outline, side: T.BackSide, toneMapped: false });
   const ringGeo = new T.RingGeometry(0.07, 0.098, 32).rotateX(-Math.PI / 2);
   const ringEdgeGeo = new T.RingGeometry(0.098, 0.108, 32).rotateX(-Math.PI / 2);
-  const ringEdgeMat = new T.MeshBasicMaterial({ color: '#fff6dc', transparent: true, opacity: 0.85, depthWrite: false, toneMapped: false });
+  const ringEdgeMat = new T.MeshBasicMaterial({ color: activeTheme().piece.outline, transparent: true, opacity: 0.85, depthWrite: false, toneMapped: false });
   const ringMats = new Map();
   const ringMaterial = hex => {
     if (!ringMats.has(hex)) ringMats.set(hex, new T.MeshBasicMaterial({ color: hex, transparent: true, opacity: 0.9, depthWrite: false, toneMapped: false }));
@@ -262,7 +370,8 @@ export function createWorld(canvas, { onTap, onHover, onRightTap } = {}) {
   const meepleMats = new Map();
   const meepleMaterial = (hex, ghost = false) => {
     const k = hex + ghost;
-    if (!meepleMats.has(k)) meepleMats.set(k, new T.MeshStandardMaterial({ color: hex, roughness: 0.42, metalness: 0.05, emissive: hex, emissiveIntensity: ghost ? 0.5 : 0.12, transparent: ghost, opacity: ghost ? 0.6 : 1, depthWrite: !ghost }));
+    const P = activeTheme().piece;
+    if (!meepleMats.has(k)) meepleMats.set(k, new T.MeshStandardMaterial({ color: hex, vertexColors: true, roughness: P.roughness, metalness: P.metalness, emissive: hex, emissiveIntensity: ghost ? 0.5 : P.glow, transparent: ghost, opacity: ghost ? 0.6 : 1, depthWrite: !ghost }));
     return meepleMats.get(k);
   };
 
@@ -400,10 +509,10 @@ export function createWorld(canvas, { onTap, onHover, onRightTap } = {}) {
     }, delay).then(() => {
       if (gen !== generation) return;
       group.rotation.y = -tile.rot * Math.PI / 2;
-      burst(tile.x, TOP + 0.02, tile.y, { n: 26, colors: ['#c9b48a', '#a68f68', '#e2d3b0'], speed: 1.1, up: 0.5, gravity: 1.6, size: 0.022, life: 0.9, spread: 0.55 });
-      ringPulse(tile.x, TOP + 0.01, tile.y, '#fff2cc', 1.3, 0.8);
+      burst(tile.x, TOP + 0.02, tile.y, { n: 26, colors: activeTheme().fx.dust, speed: 1.1, up: 0.5, gravity: 1.6, size: 0.022, life: 0.9, spread: 0.55 });
+      ringPulse(tile.x, TOP + 0.01, tile.y, activeTheme().fx.ring, 1.3, 0.8);
       // Sparkles as life takes root.
-      setTimeout(() => gen === generation && burst(tile.x, TOP + 0.05, tile.y, { n: 18, colors: ['#fff6c8', '#d8ff9a', '#ffffff'], speed: 0.6, up: 0.9, gravity: -0.1, size: 0.012, life: 1.6, spread: 0.45 }), 250);
+      setTimeout(() => gen === generation && burst(tile.x, TOP + 0.05, tile.y, { n: 18, colors: activeTheme().fx.sparkle, speed: 0.6, up: 0.9, gravity: -0.1, size: 0.012, life: 1.6, spread: 0.45 }), 250);
     });
   }
 
@@ -424,7 +533,7 @@ export function createWorld(canvas, { onTap, onHover, onRightTap } = {}) {
     const body = new T.Mesh(meepleGeo, meepleMaterial(hex));
     body.castShadow = true;
     figure.add(new T.Mesh(outlineGeo, outlineMat), body);
-    figure.position.y = lying ? 0.032 : 0;
+    figure.position.y = lying ? piece.lie : 0;
     if (lying) figure.rotation.set(-Math.PI / 2, 0, (Math.random() - 0.5) * 0.8 + Math.PI);
     else figure.rotation.y = (Math.random() - 0.5) * 1.2;
     const ring = new T.Mesh(ringGeo, ringMaterial(hex));
@@ -462,7 +571,7 @@ export function createWorld(canvas, { onTap, onHover, onRightTap } = {}) {
       m.rotation.y = r0 + k * TAU * 1.5;
       m.scale.setScalar(Math.max(0.001, 1 - easeInOut(Math.max(0, (k - 0.45) / 0.55))));
     }, delay).then(() => {
-      burst(m.position.x, m.position.y, m.position.z, { n: 22, colors: [hex, '#fff6c8'], speed: 0.8, up: 0.6, gravity: 0.4, size: 0.014, life: 1, spread: 0.02 });
+      burst(m.position.x, m.position.y, m.position.z, { n: 22, colors: [hex, activeTheme().fx.home], speed: 0.8, up: 0.6, gravity: 0.4, size: 0.014, life: 1, spread: 0.02 });
       scene.remove(m);
     });
   }
@@ -524,7 +633,7 @@ export function createWorld(canvas, { onTap, onHover, onRightTap } = {}) {
       for (const { tile } of regions) {
         const r = tiles.get(tile);
         const gen = generation;
-        if (r) setTimeout(() => gen === generation && burst(r.tile.x, TOP + 0.2, r.tile.y, { n: 16, colors: event.winners.length ? event.winners.map(w => colors[w]).concat('#fff3c4') : ['#fff3c4', '#ffffff'], speed: 0.9, up: 1.6, gravity: 2.4, size: 0.018, life: 1.5, spread: 0.4 }), (delay + 0.2) * 1000);
+        if (r) setTimeout(() => gen === generation && burst(r.tile.x, TOP + 0.2, r.tile.y, { n: 16, colors: event.winners.length ? event.winners.map(w => colors[w]).concat(activeTheme().fx.cheer) : [activeTheme().fx.cheer, '#ffffff'], speed: 0.9, up: 1.6, gravity: 2.4, size: 0.018, life: 1.5, spread: 0.4 }), (delay + 0.2) * 1000);
       }
       ringPulse(cx, TOP + 0.02, cz, lead, 1.6 + Math.sqrt(regions.length), 1.2);
     }
@@ -599,7 +708,7 @@ export function createWorld(canvas, { onTap, onHover, onRightTap } = {}) {
       const disc = new T.Mesh(discGeo, new T.MeshBasicMaterial({ color: hex, transparent: true, opacity: 0.55, depthWrite: false, toneMapped: false }));
       disc.position.y = 0.004;
       const ghostM = new T.Mesh(meepleGeo, meepleMaterial(hex, true));
-      if (o.type === 'field') { ghostM.rotation.set(-Math.PI / 2, 0, Math.PI); ghostM.position.y = 0.034; }
+      if (o.type === 'field') { ghostM.rotation.set(-Math.PI / 2, 0, Math.PI); ghostM.position.y = piece.lie + 0.002; }
       const hit = new T.Mesh(hitGeo, hitMat);
       hit.position.y = 0.08;
       hit.userData.option = o;
@@ -666,6 +775,7 @@ export function createWorld(canvas, { onTap, onHover, onRightTap } = {}) {
     hemi.color.copy(s.hemiS); hemi.groundColor.copy(s.hemiG); hemi.intensity = s.hemiI;
     skyUniforms.uTop.value.copy(s.top); skyUniforms.uHorizon.value.copy(s.hor);
     skyUniforms.uSunColor.value.copy(s.sun); skyUniforms.uSunDir.value.copy(sunDir); skyUniforms.uNight.value = s.night;
+    skyUniforms.uAurora.value = activeTheme().world.aurora ? Math.max(0, s.night - 0.35) / 0.65 : 0;
     scene.fog.color.copy(s.hor);
     seaMat.color.copy(s.sea);
     lifeUniforms.uNight.value = s.night;
@@ -718,6 +828,13 @@ export function createWorld(canvas, { onTap, onHover, onRightTap } = {}) {
     scene.fog.far = rig.dist * 5 + 30;
     life.update(dt, now);
     const cx = (bounds.minX + bounds.maxX) / 2, cz = (bounds.minZ + bounds.maxZ) / 2;
+    if (floes.visible) {
+      floes.position.x += (cx - floes.position.x) * Math.min(1, dt * 0.5);
+      floes.position.z += (cz - floes.position.z) * Math.min(1, dt * 0.5);
+      floes.position.y = Math.sin(now * 0.6) * 0.004;
+      floes.rotation.y = now * 0.004;
+    }
+    updateSnow(dt, now);
     for (const c of clouds) {
       c.position.x += c.userData.speed * dt;
       if (c.position.x > cx + 22) { c.position.x = cx - 22; c.position.z = cz + (Math.random() - 0.5) * 30; }
@@ -794,8 +911,36 @@ export function createWorld(canvas, { onTap, onHover, onRightTap } = {}) {
     rig.setBounds(bounds);
   }
 
+  /**
+   * Redraw everything in another theme. Tiles and followers already on the
+   * board keep their old look until re-added, so the caller rebuilds them.
+   */
+  function setTheme(id) {
+    const th = setActiveTheme(id);
+    for (const m of topMats.values()) { m.map.dispose(); m.dispose(); }
+    topMats.clear();
+    paintBox(th.world.box);
+    const next = pieceGeometry(th.piece.shape);
+    meepleGeo.dispose(); outlineGeo.dispose();
+    piece = next; meepleGeo = next.geo; outlineGeo = outlineGeometry(meepleGeo, next.stretch);
+    outlineMat.color.set(th.piece.outline);
+    ringEdgeMat.color.set(th.piece.outline);
+    for (const m of meepleMats.values()) m.dispose();
+    meepleMats.clear();
+    seaMat.roughness = th.world.sea.roughness;
+    seaMat.metalness = th.world.sea.metalness;
+    seaUniforms.uWave.value = th.world.sea.wave;
+    floes.visible = th.world.floes;
+    floes.position.set((bounds.minX + bounds.maxX) / 2, 0, (bounds.minZ + bounds.maxZ) / 2);
+    snow.visible = th.world.snow;
+    renderer.toneMappingExposure = th.world.exposure;
+    life.setTheme();
+    hideGhost(); hideOptions();
+    return th;
+  }
+
   return {
-    rig, camera, renderer,
+    rig, camera, renderer, setTheme,
     get now() { return now; },
     get bounds() { return { ...bounds }; },
     reset, addTile, addFollower, recallFollower, celebrate, flagTown, highlight, popup, burst, wait, tween,

@@ -38,6 +38,13 @@ Each player can use their own device.
 - **T** cycles the sky: day, golden hour, night (lit windows, lanterns and fireflies) or a full day–night cycle.
 - **F** returns to the last tile.
 
+## Themes
+
+Pick a look under **Theme** on the setup screen, or from the ☰ menu mid-game (the board redraws in place; online, only your own screen changes).
+
+- **Kingdom**: green meadows, red roofs, a summer sea, sheep and fireflies, and the classic follower.
+- **Frost**: deep snow, Falu-red houses under snowy roofs, frosted pine woods, frozen ponds with skaters, snowmen and reindeer, an icy sea with drifting floes, falling snow, the northern lights at night, and a hooded traveller for a follower.
+
 ## Code
 
 Plain ES modules, no build step.
@@ -48,6 +55,7 @@ Plain ES modules, no build step.
 - `src/net.js`: connects `room.mjs` to the site's shared WebRTC star (`js/starGameHost.js`, `js/guest.js`). Firebase carries only the handshake. Moves go over WebRTC data channels.
 - `src/ai.mjs`: the bots. They simulate every placement and follower choice, then value each player's likely final score.
 - `src/world.js`, `src/life.js`, `src/camera.js`, `src/art.js`: the Three.js stage, the growing life on each tile, the orbit camera, and the procedural tile faces.
+- `src/themes.mjs`: every theme's palette, sky keyframes, piece and effects. Add a theme here and it appears in both pickers.
 - `tests/`: `node --test tessera/tests/*.test.mjs`
 
 Three.js is included locally under its MIT license in `vendor/LICENSE`.

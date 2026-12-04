@@ -62,6 +62,8 @@
         <label class="check"><input type="checkbox" id="opt-meadows" checked> <span>Meadow farmers<small>Followers lying in fields score 3 per finished town at the end</small></span></label>
         <label class="check"><input type="checkbox" id="opt-hints" checked> <span>Show open spots<small>Glowing frames show where the tile fits</small></span></label>
         <label class="select">Bot pace<select id="opt-pace"><option value="1">Relaxed</option><option value="0.55" selected>Brisk</option><option value="0.2">Quick</option></select></label>
+        <label class="select">Theme<select id="opt-theme"></select></label>
+        <p id="theme-blurb" class="theme-blurb"></p>
       </div>
       <div class="setup-actions">
         <button id="start" class="primary">Begin a kingdom <span>↗</span></button>
@@ -117,6 +119,7 @@
         <p><b>Fair turns.</b><span>The turn order is drawn at random each game, and everyone lays the same number of tiles. Any tiles that don't share out evenly stay in the box, and a tile that fits nowhere goes back under the bag.</span></p>
         <p><b>Look around.</b><span>Drag to move · right-drag, Q/E or two fingers to turn and tilt · scroll or pinch to zoom · V changes the view · T changes the sky.</span></p>
       </div>
+      <label class="select menu-theme">Theme<select id="menu-theme"></select></label>
       <button id="menu-close" class="primary">Back to the kingdom <span>↗</span></button>
       <button id="menu-new" class="text-button">Start a new game</button>
     </dialog>

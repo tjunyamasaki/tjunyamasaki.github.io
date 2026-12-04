@@ -1,6 +1,7 @@
 // Painted tile faces. Every pixel asks tiles.mjs what lies beneath it, so the
 // artwork can never disagree with the rules about where a road or wall runs.
 import { TILE_TYPES, classify } from './tiles.mjs';
+import { activeTheme } from './themes.mjs';
 
 const SIZE = 256;
 const cache = new Map();
@@ -21,13 +22,12 @@ const hex = h => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), pars
 const mix = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
 const scale = (a, k) => [a[0] * k, a[1] * k, a[2] * k];
 
-const C = {
-  grassA: hex('#83b84f'), grassB: hex('#5d9a3a'), grassC: hex('#a3c962'),
-  road: hex('#dcbc85'), roadEdge: hex('#a9875a'), rut: hex('#c4a26f'),
-  stone: hex('#d9c49b'), stoneB: hex('#c4aa7f'), mortar: hex('#93795a'), wall: hex('#7b664e'),
-  abbey: hex('#e8dfc6'), abbeyLine: hex('#c9b994'), plaza: hex('#d2b98d'),
-  flowers: [hex('#fff4d6'), hex('#f6d24a'), hex('#e889b5'), hex('#b49cf0')],
-};
+/** The active theme's tile-face palette as RGB triples. */
+function palette() {
+  const a = activeTheme().art, out = {};
+  for (const [k, v] of Object.entries(a)) out[k] = Array.isArray(v) ? v.map(hex) : typeof v === 'string' ? hex(v) : v;
+  return out;
+}
 
 function code(c) {
   if (c.kind === 'city') return 10 + c.index;
@@ -38,6 +38,7 @@ function code(c) {
 }
 
 function paint(type) {
+  const C = palette();
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = SIZE;
   const ctx = canvas.getContext('2d');
@@ -84,7 +85,9 @@ function paint(type) {
         const n = fbm(u * 5 + 3, v * 5 + 7);
         col = mix(C.grassB, C.grassA, n);
         col = mix(col, C.grassC, Math.max(0, fbm(u * 13, v * 13) - 0.55) * 1.4);
-        if (hash(x * 3, y * 7) > 0.93) col = scale(col, 0.88);
+        // Wind-swept drifts across a snowfield.
+        if (C.drifts) col = mix(col, C.grassB, Math.pow(Math.max(0, Math.sin(u * 11 + v * 5 + fbm(u * 3, v * 3) * 7)), 10) * 0.55);
+        if (hash(x * 3, y * 7) > 0.93) col = scale(col, C.speck);
         if (hash(x * 5 + 1, y * 3 + 2) > 0.9975) col = C.flowers[Math.floor(hash(x, y * 9) * 4)];
         if (near(x, y, 4, isCity)) col = scale(col, 0.78);
         else if (near(x, y, 3, n => n >= 20 && n < 30)) col = scale(col, 0.93);
@@ -126,8 +129,9 @@ function drawShield(ctx, [u, v]) {
 }
 
 export function tileCanvas(typeIndex) {
-  if (!cache.has(typeIndex)) cache.set(typeIndex, paint(TILE_TYPES[typeIndex]));
-  return cache.get(typeIndex);
+  const key = `${activeTheme().id}:${typeIndex}`;
+  if (!cache.has(key)) cache.set(key, paint(TILE_TYPES[typeIndex]));
+  return cache.get(key);
 }
 
 /** Draw a tile face, turned clockwise by rot, into a UI canvas. */

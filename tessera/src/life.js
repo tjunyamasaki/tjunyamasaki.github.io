@@ -6,6 +6,7 @@ import * as T from '../vendor/three.module.min.js';
 import { RES, TILE_TYPES, rotatePoint, classify } from './tiles.mjs';
 import { createRng } from './rng.mjs';
 import { shieldSpot } from './art.js';
+import { activeTheme } from './themes.mjs';
 
 export const TOP = 0.1;
 const TAU = Math.PI * 2;
@@ -149,13 +150,6 @@ function edgeDistance(type) {
 const cellUV = i => [((i % RES) + 0.5) / RES, (((i / RES) | 0) + 0.5) / RES];
 const labelAtUV = (type, u, v) => type.labels[Math.min(RES - 1, Math.max(0, Math.floor(v * RES))) * RES + Math.min(RES - 1, Math.max(0, Math.floor(u * RES)))];
 
-const WALLS = ['#f1e6cc', '#ead6ad', '#e2c9a0', '#f5eddc', '#dcb994', '#e9dcc0'];
-const ROOFS = ['#b4513a', '#c2643e', '#9c4531', '#a95c3b', '#7a5548', '#8d4a3c', '#5f6f86'];
-const LEAVES = ['#5c9a3b', '#4f8c36', '#6aa743', '#3f7a35', '#78ad49', '#8bb24a'];
-const PINES = ['#2f6a3c', '#3a7542', '#2a5e3a'];
-const CROPS = ['#e5c35a', '#d8b34b', '#9cc45a', '#b9cf63', '#a585cf', '#e0a94a'];
-const FLOWERS = ['#fff3d1', '#f7d34a', '#ef8fb9', '#b9a2f2', '#f08b5b'];
-const STONE = ['#b7a07c', '#ad9572', '#c2ab86'];
 
 /**
  * Grow one tile. Returns the merged static mesh (local to the tile) and
@@ -163,6 +157,9 @@ const STONE = ['#b7a07c', '#ad9572', '#c2ab86'];
  */
 export function growTile(tile, t0) {
   const type = TILE_TYPES[tile.type];
+  // The active theme's palette and extras (snow, ponds, snowmen…).
+  const P = activeTheme().life;
+  const WALLS = P.walls, ROOFS = P.roofs, LEAVES = P.leaves, PINES = P.pines, CROPS = P.crops, FLOWERS = P.flowers, STONE = P.stone;
   const rng = createRng(tile.index * 7919 + tile.type * 104729 + tile.x * 31 + tile.y * 17 + 11);
   const r = (a = 0, b = 1) => a + (b - a) * rng();
   const pick = list => list[Math.floor(rng() * list.length)];
@@ -187,7 +184,7 @@ export function growTile(tile, t0) {
     b.add('prism', { x, y: h, z, sx: (across ? d : w) * 1.14, sy: roofH, sz: (across ? w : d) * 1.08, ry: ry + (across ? Math.PI / 2 : 0) }, roof, pivot, birth, 0, 0, r(-0.06, 0.06));
     // Windows on the long faces glow after dusk.
     const c = Math.cos(ry), s = Math.sin(ry);
-    const face = (ox, oz, rot) => b.add('box', { x: x + ox * c + oz * s, y: h * 0.42, z: -ox * s + oz * c + z, sx: 0.011, sy: 0.014, sz: 0.004, ry: ry + rot }, '#3b2a1c', pivot, birth, 0, 1);
+    const face = (ox, oz, rot) => b.add('box', { x: x + ox * c + oz * s, y: h * 0.42, z: -ox * s + oz * c + z, sx: 0.011, sy: 0.014, sz: 0.004, ry: ry + rot }, P.window, pivot, birth, 0, 1);
     if (opts.windows !== false) {
       face(-w * 0.22, d / 2 + 0.002, 0); face(w * 0.22, d / 2 + 0.002, 0);
       if (rng() < 0.6) face(w * 0.1, -d / 2 - 0.002, 0);
@@ -195,7 +192,7 @@ export function growTile(tile, t0) {
     if (opts.chimney ?? rng() < 0.16) {
       const ox = w * 0.25, oz = 0;
       const cx = x + ox * c + oz * s, cz = -ox * s + oz * c + z;
-      b.add('box', { x: cx, y: h + roofH * 0.35, z: cz, sx: 0.012, sy: roofH * 0.75, sz: 0.012, ry }, '#6f5a4b', pivot, birth);
+      b.add('box', { x: cx, y: h + roofH * 0.35, z: cz, sx: 0.012, sy: roofH * 0.75, sz: 0.012, ry }, P.chimney, pivot, birth);
       agents.chimneys.push([cx, h + roofH * 1.1, cz, birth + 0.8]);
     }
     return h + roofH;
@@ -204,11 +201,16 @@ export function growTile(tile, t0) {
     const [x, z] = L(u, v);
     const p = [x, 0, z];
     if (kind === 'pine') {
-      b.add('cyl', { x, z, sx: 0.006 * size, sy: 0.02 * size }, '#6b4a33', p, birth);
+      b.add('cyl', { x, z, sx: 0.006 * size, sy: 0.02 * size }, P.pineTrunk, p, birth);
       b.add('cone', { x, y: 0.014 * size, z, sx: 0.032 * size, sy: 0.06 * size, ry: r(0, TAU) }, pick(PINES), p, birth, 0.5, 0, r(-0.08, 0.08));
       b.add('cone', { x, y: 0.042 * size, z, sx: 0.023 * size, sy: 0.05 * size, ry: r(0, TAU) }, pick(PINES), p, birth, 0.5, 0, r(-0.05, 0.1));
+      if (P.pineSnow) {
+        // Snow lies on the lower boughs and caps the crown.
+        b.add('cone', { x, y: 0.03 * size, z, sx: 0.027 * size, sy: 0.022 * size, ry: r(0, TAU) }, P.pineSnow, p, birth, 0.5);
+        b.add('cone', { x, y: 0.068 * size, z, sx: 0.013 * size, sy: 0.026 * size, ry: r(0, TAU) }, P.pineSnow, p, birth, 0.5);
+      }
     } else {
-      b.add('cyl', { x, z, sx: 0.006 * size, sy: 0.03 * size }, '#6e4b32', p, birth);
+      b.add('cyl', { x, z, sx: 0.006 * size, sy: 0.03 * size }, P.trunk, p, birth);
       b.add('blob', { x, y: 0.05 * size, z, sx: 0.032 * size, sy: 0.028 * size, sz: 0.032 * size, ry: r(0, TAU) }, pick(LEAVES), p, birth, 0.35, 0, r(-0.08, 0.08));
       if (rng() < 0.5) b.add('blob', { x: x + 0.012 * size, y: 0.068 * size, z: z - 0.006, sx: 0.02 * size, ry: r(0, TAU) }, pick(LEAVES), p, birth, 0.35, 0, r(0, 0.12));
     }
@@ -222,7 +224,27 @@ export function growTile(tile, t0) {
   }
   function tuft(u, v, birth) {
     const [x, z] = L(u, v);
-    b.add('cone', { x, z, sx: 0.008, sy: r(0.016, 0.028), ry: r(0, TAU) }, pick(['#4f8f35', '#6aa846', '#5a9a3b']), [x, 0, z], birth, 1.6);
+    b.add('cone', { x, z, sx: 0.008, sy: r(0.016, 0.028), ry: r(0, TAU) }, pick(P.tufts), [x, 0, z], birth, 1.6);
+  }
+  function snowman(u, v, birth) {
+    const [x, z] = L(u, v), p = [x, 0, z], ry = r(0, TAU);
+    reserved.push([u, v, 0.025]);
+    b.add('blob', { x, y: 0.014, z, sx: 0.017 }, '#f6f9fc', p, birth);
+    b.add('blob', { x, y: 0.038, z, sx: 0.011 }, '#f6f9fc', p, birth + 0.05);
+    b.add('cone', { x: x + Math.sin(ry) * 0.011, y: 0.038, z: z + Math.cos(ry) * 0.011, sx: 0.0028, sy: 0.012, rx: Math.PI / 2, ry }, '#e07a2a', p, birth + 0.1);
+    b.add('cyl', { x, y: 0.047, z, sx: 0.008, sy: 0.011 }, '#24262b', p, birth + 0.1);
+    b.add('box', { x, y: 0.028, z, sx: 0.024, sy: 0.004, sz: 0.024, ry }, pick(['#c8323a', '#2e4f7a', '#3e5d4a']), p, birth + 0.08);
+  }
+  /** A frozen pond with a snowy rim; skaters circle it. */
+  function pond(u, v, birth) {
+    const [x, z] = L(u, v), p = [x, 0, z];
+    reserved.push([u, v, 0.1]);
+    b.add('cyl', { x, y: 0, z, sx: 0.086, sy: 0.004 }, '#eef4f9', p, birth);
+    b.add('cyl', { x, y: 0.0042, z, sx: 0.074, sy: 0.0012 }, '#bfe3f5', p, birth);
+    b.add('cyl', { x: x + 0.02, y: 0.0056, z: z - 0.015, sx: 0.03, sy: 0.0006 }, '#e3f4fc', p, birth);
+    const route = [];
+    for (let k = 0; k <= 16; k++) { const a = k / 16 * TAU; route.push([x + Math.cos(a) * 0.048, z + Math.sin(a) * 0.04]); }
+    agents.walkers.push({ route, skater: true });
   }
 
   // Candidate cells per feature, shuffled.
@@ -245,7 +267,7 @@ export function growTile(tile, t0) {
     if (f.type === 'city') {
       // Walls trace every edge where the town meets meadow, road or abbey.
       const boundary = list.filter(i => dist[i] < 1);
-      const roofTone = rng() < 0.3 ? '#5f6f86' : null;
+      const roofTone = rng() < 0.3 ? P.roofTone : null;
       for (const i of boundary) {
         if ((i * 2654435761 >>> 0) % 3 === 0) continue;
         const [u, v] = cellUV(i), [x, z] = L(u, v);
@@ -255,19 +277,19 @@ export function growTile(tile, t0) {
       for (const [u, v] of towers) {
         const [x, z] = L(u, v), h = r(0.12, 0.17), birth = when(u, v, 0.05);
         b.add('cyl', { x, z, sx: 0.033, sy: h }, pick(STONE), [x, 0, z], birth);
-        b.add('hex', { x, y: h, z, sx: 0.038, sy: 0.012 }, '#9c8768', [x, 0, z], birth);
-        b.add('cone', { x, y: h + 0.012, z, sx: 0.043, sy: 0.075 }, roofTone || pick(['#5f6f86', '#a24a35', '#6b5d78']), [x, 0, z], birth);
+        b.add('hex', { x, y: h, z, sx: 0.038, sy: 0.012 }, P.towerCap, [x, 0, z], birth);
+        b.add('cone', { x, y: h + 0.012, z, sx: 0.043, sy: 0.075 }, (P.pineSnow ? null : roofTone) || pick(P.towerRoofs), [x, 0, z], birth);
         flagSpot(fi, x, h + 0.087, z);
       }
       let keep = null;
       if (f.shield) {
         const [u, v] = shieldSpot(type, f), [x, z] = L(u, v), birth = when(u, v, 0.15);
         keep = [u, v];
-        b.add('box', { x, z, sx: 0.085, sy: 0.12, sz: 0.085 }, '#d9c7a2', [x, 0, z], birth);
-        b.add('box', { x, y: 0.12, z, sx: 0.095, sy: 0.016, sz: 0.095 }, '#a89070', [x, 0, z], birth);
-        b.add('box', { x: x + 0.025, y: 0.12, z: z - 0.02, sx: 0.04, sy: 0.12, sz: 0.04 }, '#e3d3b1', [x, 0, z], birth);
-        b.add('cone4', { x: x + 0.025, y: 0.24, z: z - 0.02, sx: 0.055, sy: 0.08 }, '#3e5aa5', [x, 0, z], birth);
-        b.add('box', { x, y: 0.06, z: z + 0.043, sx: 0.016, sy: 0.022, sz: 0.004 }, '#3b2a1c', [x, 0, z], birth, 0, 1);
+        b.add('box', { x, z, sx: 0.085, sy: 0.12, sz: 0.085 }, P.keep.wall, [x, 0, z], birth);
+        b.add('box', { x, y: 0.12, z, sx: 0.095, sy: 0.016, sz: 0.095 }, P.keep.ledge, [x, 0, z], birth);
+        b.add('box', { x: x + 0.025, y: 0.12, z: z - 0.02, sx: 0.04, sy: 0.12, sz: 0.04 }, P.keep.tower, [x, 0, z], birth);
+        b.add('cone4', { x: x + 0.025, y: 0.24, z: z - 0.02, sx: 0.055, sy: 0.08 }, P.keep.roof, [x, 0, z], birth);
+        b.add('box', { x, y: 0.06, z: z + 0.043, sx: 0.016, sy: 0.022, sz: 0.004 }, P.window, [x, 0, z], birth, 0, 1);
         flagSpot(fi, x + 0.025, 0.32, z - 0.02);
       }
       const homes = spaced(list, 0.078, (i, u, v) => dist[i] >= 2.6 && free(u, v, 0.03) && (!keep || Math.hypot(u - keep[0], v - keep[1]) > 0.1), Math.round(f.area * 150) + 1);
@@ -281,8 +303,8 @@ export function growTile(tile, t0) {
         const spot = spaced(list, 0.1, (i, u, v) => dist[i] > 6 && free(u, v, 0.02), 1)[0];
         if (spot) {
           const [x, z] = L(spot[0], spot[1]);
-          b.add('cyl', { x, z, sx: 0.022, sy: 0.018 }, '#a59072', [x, 0, z], when(spot[0], spot[1], 0.2));
-          b.add('cyl', { x, y: 0.0185, z, sx: 0.016, sy: 0.001 }, '#4f88b3', [x, 0, z], when(spot[0], spot[1], 0.2));
+          b.add('cyl', { x, z, sx: 0.022, sy: 0.018 }, P.well, [x, 0, z], when(spot[0], spot[1], 0.2));
+          b.add('cyl', { x, y: 0.0185, z, sx: 0.016, sy: 0.001 }, P.water, [x, 0, z], when(spot[0], spot[1], 0.2));
         }
       }
     } else if (f.type === 'road') {
@@ -299,8 +321,8 @@ export function growTile(tile, t0) {
         const l = labelAtUV(type, u, v);
         if (l < 0 || type.features[l].type !== 'field' || !free(u, v)) continue;
         const [x, z] = L(u, v), birth = when(u, v, 0.2);
-        b.add('box', { x, z, sx: 0.006, sy: 0.07, sz: 0.006 }, '#4b3a2c', [x, 0, z], birth);
-        b.add('box', { x, y: 0.07, z, sx: 0.016, sy: 0.016, sz: 0.016 }, '#5a4636', [x, 0, z], birth, 0, 1);
+        b.add('box', { x, z, sx: 0.006, sy: 0.07, sz: 0.006 }, P.lampPost, [x, 0, z], birth);
+        b.add('box', { x, y: 0.07, z, sx: 0.016, sy: 0.016, sz: 0.016 }, P.lamp, [x, 0, z], birth, 0, 1);
         agents.lamps.push([x, 0.08, z]);
       }
       // A gatehouse where the road passes into a town.
@@ -312,31 +334,32 @@ export function growTile(tile, t0) {
         const [x, z] = L(u, v);
         for (const s of [-1, 1]) {
           const [tx, tz] = L(u + nx * 0.062 * s, v + nz * 0.062 * s);
-          b.add('box', { x: tx, z: tz, sx: 0.04, sy: 0.12, sz: 0.04, ry: Math.atan2(nx, nz) }, '#c8b28b', [x, 0, z], birth);
+          b.add('box', { x: tx, z: tz, sx: 0.04, sy: 0.12, sz: 0.04, ry: Math.atan2(nx, nz) }, P.gate.post, [x, 0, z], birth);
         }
-        b.add('box', { x, y: 0.085, z, sx: 0.16, sy: 0.04, sz: 0.04, ry: Math.atan2(nx, nz) + Math.PI / 2 }, '#bba57f', [x, 0, z], birth);
-        b.add('prism', { x, y: 0.125, z, sx: 0.05, sy: 0.04, sz: 0.17, ry: Math.atan2(nx, nz) }, '#a24a35', [x, 0, z], birth);
+        b.add('box', { x, y: 0.085, z, sx: 0.16, sy: 0.04, sz: 0.04, ry: Math.atan2(nx, nz) + Math.PI / 2 }, P.gate.beam, [x, 0, z], birth);
+        b.add('prism', { x, y: 0.125, z, sx: 0.05, sy: 0.04, sz: 0.17, ry: Math.atan2(nx, nz) }, P.gate.roof, [x, 0, z], birth);
       }
     } else if (f.type === 'monastery') {
       const birth = when(0.5, 0.42, 0.15);
       const p = [0, 0, -0.08];
-      b.add('box', { x: -0.01, z: -0.09, sx: 0.19, sy: 0.085, sz: 0.085 }, '#efe6cf', p, birth);
-      b.add('prism', { x: -0.01, y: 0.085, z: -0.09, sx: 0.1, sy: 0.06, sz: 0.205, ry: Math.PI / 2 }, '#6a5f7a', p, birth);
-      b.add('cyl', { x: -0.105, z: -0.09, sx: 0.042, sy: 0.075 }, '#e6dcc2', p, birth);
-      b.add('cone', { x: -0.105, y: 0.075, z: -0.09, sx: 0.046, sy: 0.05 }, '#6a5f7a', p, birth);
-      b.add('box', { x: 0.1, z: -0.1, sx: 0.055, sy: 0.2, sz: 0.055 }, '#f3ecd9', p, birth);
-      b.add('box', { x: 0.1, y: 0.15, z: -0.072, sx: 0.022, sy: 0.03, sz: 0.004 }, '#3b2a1c', p, birth, 0, 1);
-      b.add('cone4', { x: 0.1, y: 0.2, z: -0.1, sx: 0.075, sy: 0.085 }, '#5a4f6c', p, birth);
-      b.add('box', { x: 0.1, y: 0.285, z: -0.1, sx: 0.004, sy: 0.04, sz: 0.004 }, '#d8b25a', p, birth);
-      b.add('box', { x: 0.1, y: 0.305, z: -0.1, sx: 0.022, sy: 0.004, sz: 0.004 }, '#d8b25a', p, birth);
-      for (const dx of [-0.07, -0.03, 0.03]) b.add('box', { x: dx, y: 0.04, z: -0.046, sx: 0.012, sy: 0.022, sz: 0.004 }, '#3b2a1c', p, birth, 0, 1);
+      const A = P.abbey;
+      b.add('box', { x: -0.01, z: -0.09, sx: 0.19, sy: 0.085, sz: 0.085 }, A.wall, p, birth);
+      b.add('prism', { x: -0.01, y: 0.085, z: -0.09, sx: 0.1, sy: 0.06, sz: 0.205, ry: Math.PI / 2 }, A.roof, p, birth);
+      b.add('cyl', { x: -0.105, z: -0.09, sx: 0.042, sy: 0.075 }, A.apse, p, birth);
+      b.add('cone', { x: -0.105, y: 0.075, z: -0.09, sx: 0.046, sy: 0.05 }, A.roof, p, birth);
+      b.add('box', { x: 0.1, z: -0.1, sx: 0.055, sy: 0.2, sz: 0.055 }, A.tower, p, birth);
+      b.add('box', { x: 0.1, y: 0.15, z: -0.072, sx: 0.022, sy: 0.03, sz: 0.004 }, P.window, p, birth, 0, 1);
+      b.add('cone4', { x: 0.1, y: 0.2, z: -0.1, sx: 0.075, sy: 0.085 }, A.spire, p, birth);
+      b.add('box', { x: 0.1, y: 0.285, z: -0.1, sx: 0.004, sy: 0.04, sz: 0.004 }, A.gold, p, birth);
+      b.add('box', { x: 0.1, y: 0.305, z: -0.1, sx: 0.022, sy: 0.004, sz: 0.004 }, A.gold, p, birth);
+      for (const dx of [-0.07, -0.03, 0.03]) b.add('box', { x: dx, y: 0.04, z: -0.046, sx: 0.012, sy: 0.022, sz: 0.004 }, P.window, p, birth, 0, 1);
       // Cloister hedges and herb beds around the yard.
       for (const [hx, hz, sx, sz] of [[-0.135, 0.06, 0.016, 0.16], [0.135, 0.06, 0.016, 0.16], [-0.09, 0.14, 0.07, 0.016], [0.09, 0.14, 0.07, 0.016]]) {
-        b.add('box', { x: hx, z: hz, sx, sy: 0.02, sz }, '#4e8a3a', [hx, 0, hz], birth + 0.25, 0.2);
+        b.add('box', { x: hx, z: hz, sx, sy: 0.02, sz }, P.hedge, [hx, 0, hz], birth + 0.25, 0.2);
       }
       for (let k = 0; k < 4; k++) {
         const hx = -0.1 + (k % 2) * 0.2, hz = 0.03 + Math.floor(k / 2) * 0.07;
-        b.add('box', { x: hx, z: hz, sx: 0.035, sy: 0.006, sz: 0.04 }, pick(['#7a5a3c', '#8d6a45']), [hx, 0, hz], birth + 0.3);
+        b.add('box', { x: hx, z: hz, sx: 0.035, sy: 0.006, sz: 0.04 }, pick(P.beds), [hx, 0, hz], birth + 0.3);
         for (let j = 0; j < 3; j++) b.add('ico', { x: hx - 0.012 + j * 0.012, y: 0.009, z: hz, sx: 0.007 }, pick(FLOWERS), [hx, 0, hz], birth + 0.35, 0.6);
       }
       tree(0.36, 0.3, birth + 0.3, 'pine', 1.2);
@@ -347,6 +370,10 @@ export function growTile(tile, t0) {
       const roll = rng();
       const theme = area < 0.07 ? 'verge' : roll < 0.3 ? 'forest' : roll < 0.62 ? 'farm' : roll < 0.9 ? 'pasture' : 'orchard';
       for (const [u, v] of spaced(open, 0.05, (i, u, v) => free(u, v), Math.round(area * 30) + 2)) tuft(u, v, when(u, v, 0.3));
+      if (P.snowmen && rng() < (theme === 'verge' ? 0.2 : 0.35)) {
+        const spot = spaced(open, 1, (i, u, v) => dist[i] > 3 && free(u, v, 0.03), 1)[0];
+        if (spot) snowman(spot[0], spot[1], when(spot[0], spot[1], 0.35));
+      }
       if (theme === 'verge') {
         for (const [u, v] of spaced(open, 0.09, (i, u, v) => free(u, v) && dist[i] > 3, 2)) rng() < 0.5 ? tree(u, v, when(u, v, 0.3), 'leaf', 0.8) : flowers(u, v, when(u, v, 0.3), 4);
         return;
@@ -356,7 +383,7 @@ export function growTile(tile, t0) {
       } else if (theme === 'orchard') {
         for (const [u, v] of spaced(open, 0.05, (i, u, v) => free(u, v) && dist[i] > 2.5 && Math.abs((u * 12) % 1 - 0.5) < 0.18 && Math.abs((v * 12) % 1 - 0.5) < 0.18, 40)) {
           tree(u, v, when(u, v, 0.3), 'leaf', 0.7);
-          if (rng() < 0.5) { const [x, z] = L(u, v); b.add('ico', { x: x + 0.015, y: 0.04, z: z + 0.01, sx: 0.006 }, '#d9473a', [x, 0, z], when(u, v, 0.6)); }
+          if (rng() < 0.5) { const [x, z] = L(u, v); b.add('ico', { x: x + 0.015, y: 0.04, z: z + 0.01, sx: 0.006 }, P.apple, [x, 0, z], when(u, v, 0.6)); }
         }
       } else if (theme === 'farm') {
         const centre = spaced(open, 1, (i, u, v) => dist[i] > 7 && free(u, v, 0.08), 1)[0];
@@ -375,21 +402,25 @@ export function growTile(tile, t0) {
             const [u, v] = spot;
             if (rng() < 0.45) {
               const [x, z] = L(u, v), birth = when(u, v, 0.25), p = [x, 0, z];
-              b.add('taper', { x, z, sx: 0.036, sy: 0.15 }, '#efe7d6', p, birth);
-              b.add('cone', { x, y: 0.15, z, sx: 0.03, sy: 0.04 }, '#8d4a3c', p, birth);
-              b.add('box', { x, y: 0.04, z: z + 0.031, sx: 0.012, sy: 0.02, sz: 0.004 }, '#3b2a1c', p, birth, 0, 1);
+              b.add('taper', { x, z, sx: 0.036, sy: 0.15 }, P.mill.wall, p, birth);
+              b.add('cone', { x, y: 0.15, z, sx: 0.03, sy: 0.04 }, P.mill.roof, p, birth);
+              b.add('box', { x, y: 0.04, z: z + 0.031, sx: 0.012, sy: 0.02, sz: 0.004 }, P.window, p, birth, 0, 1);
               agents.mills.push([x, 0.145, z, r(0, TAU), birth]);
             } else {
-              house(u, v, 0.07, 0.05, 0.04, r(0, TAU), when(u, v, 0.25), { wall: pick(['#a4473a', '#b55a3e', '#efe2c5']), roof: '#5b4636' });
+              house(u, v, 0.07, 0.05, 0.04, r(0, TAU), when(u, v, 0.25), { wall: pick(P.farmhouse), roof: P.farmRoof });
             }
           }
           for (const [u, v] of spaced(open, 0.05, (i, uu, vv) => dist[i] > 3 && free(uu, vv) && Math.hypot(uu - cu, vv - cv) > 0.13, 3)) {
             const [x, z] = L(u, v);
-            b.add('cone', { x, z, sx: 0.02, sy: 0.03 }, '#e2bf55', [x, 0, z], when(u, v, 0.45));
+            b.add('cone', { x, z, sx: 0.02, sy: 0.03 }, P.stack, [x, 0, z], when(u, v, 0.45));
           }
         }
         for (const [u, v] of spaced(open, 0.07, (i, u, v) => free(u, v) && dist[i] > 2 && rng() < 0.08, 4)) tree(u, v, when(u, v, 0.4), 'leaf');
       } else {
+        if (P.ponds && area > 0.18 && rng() < 0.7) {
+          const spot = spaced(open, 1, (i, u, v) => dist[i] > 7 && free(u, v, 0.1), 1)[0];
+          if (spot) pond(spot[0], spot[1], when(spot[0], spot[1], 0.3));
+        }
         for (const [u, v] of spaced(open, 0.12, (i, u, v) => free(u, v) && dist[i] > 3, 3)) tree(u, v, when(u, v, 0.35));
         const pasture = open.filter(i => { const [u, v] = cellUV(i); return free(u, v, -0.04); }).map(i => L(...cellUV(i)));
         const flock = Math.min(4, 1 + Math.round(area * 5));
@@ -398,23 +429,23 @@ export function growTile(tile, t0) {
       for (const [u, v] of spaced(open, 0.1, (i, u, v) => free(u, v) && rng() < 0.15, Math.round(area * 8) + 1)) flowers(u, v, when(u, v, 0.4));
       for (const [u, v] of spaced(open, 0.15, (i, u, v) => free(u, v) && dist[i] > 3 && rng() < 0.05, 2)) {
         const [x, z] = L(u, v);
-        b.add('ico', { x, y: 0.006, z, sx: 0.016, sy: 0.011, ry: r(0, TAU) }, '#9a9488', [x, 0, z], when(u, v, 0.2));
+        b.add('ico', { x, y: 0.006, z, sx: 0.016, sy: 0.011, ry: r(0, TAU) }, P.rock, [x, 0, z], when(u, v, 0.2));
       }
-      for (const i of open) if (rng() < 0.0035) agents.fireflies.push(L(...cellUV(i)));
+      for (const i of open) if (rng() < 0.0035 && P.fireflies) agents.fireflies.push(L(...cellUV(i)));
     }
   });
 
   if (type.junction) {
     const birth = when(0.5, 0.5, 0.1), p = [0, 0, 0];
     if (rng() < 0.55) {
-      b.add('cyl', { x: 0, z: 0, sx: 0.034, sy: 0.026 }, '#a59072', p, birth);
-      b.add('cyl', { x: 0, y: 0.026, z: 0, sx: 0.026, sy: 0.001 }, '#3f6d8f', p, birth);
-      for (const s of [-1, 1]) b.add('box', { x: s * 0.028, z: 0, sx: 0.005, sy: 0.07, sz: 0.005 }, '#5a4636', p, birth);
-      b.add('prism', { x: 0, y: 0.07, z: 0, sx: 0.05, sy: 0.03, sz: 0.075, ry: Math.PI / 2 }, '#9c4531', p, birth);
+      b.add('cyl', { x: 0, z: 0, sx: 0.034, sy: 0.026 }, P.well, p, birth);
+      b.add('cyl', { x: 0, y: 0.026, z: 0, sx: 0.026, sy: 0.001 }, P.crossWater, p, birth);
+      for (const s of [-1, 1]) b.add('box', { x: s * 0.028, z: 0, sx: 0.005, sy: 0.07, sz: 0.005 }, P.lamp, p, birth);
+      b.add('prism', { x: 0, y: 0.07, z: 0, sx: 0.05, sy: 0.03, sz: 0.075, ry: Math.PI / 2 }, P.crossRoof, p, birth);
     } else {
-      b.add('box', { x: 0, z: 0, sx: 0.03, sy: 0.05, sz: 0.03 }, '#d7c8a6', p, birth);
-      b.add('cone4', { x: 0, y: 0.05, z: 0, sx: 0.042, sy: 0.04 }, '#9c4531', p, birth);
-      b.add('box', { x: 0, y: 0.105, z: 0, sx: 0.004, sy: 0.03, sz: 0.004 }, '#d8b25a', p, birth);
+      b.add('box', { x: 0, z: 0, sx: 0.03, sy: 0.05, sz: 0.03 }, P.shrine, p, birth);
+      b.add('cone4', { x: 0, y: 0.05, z: 0, sx: 0.042, sy: 0.04 }, P.crossRoof, p, birth);
+      b.add('box', { x: 0, y: 0.105, z: 0, sx: 0.004, sy: 0.03, sz: 0.004 }, P.abbey.gold, p, birth);
     }
   }
 
@@ -427,17 +458,35 @@ export function growTile(tile, t0) {
 }
 
 // ------------------------------------------------------------- moving life
-function sheepGeometry() {
+function animalGeometry(kind = 'sheep') {
   const b = new Builder();
+  if (kind === 'reindeer') {
+    b.add('blob', { x: 0, y: 0.024, z: 0, sx: 0.014, sy: 0.013, sz: 0.026 }, '#7a5a44', null);
+    b.add('blob', { x: 0, y: 0.022, z: 0.012, sx: 0.011, sy: 0.011, sz: 0.012 }, '#efe8dc', null);
+    b.add('box', { x: 0, y: 0.036, z: 0.026, sx: 0.009, sy: 0.016, sz: 0.008, rx: -0.5 }, '#6a4c38', null);
+    b.add('box', { x: 0, y: 0.044, z: 0.034, sx: 0.008, sy: 0.008, sz: 0.014 }, '#6a4c38', null);
+    for (const s of [-1, 1]) {
+      b.add('box', { x: s * 0.006, y: 0.056, z: 0.03, sx: 0.0025, sy: 0.018, sz: 0.0025, rz: s * 0.45 }, '#d9c6a2', null);
+      b.add('box', { x: s * 0.011, y: 0.064, z: 0.032, sx: 0.0025, sy: 0.009, sz: 0.0025, rz: -s * 0.6, rx: 0.4 }, '#d9c6a2', null);
+    }
+    for (const [x, z] of [[-0.007, -0.014], [0.007, -0.014], [-0.007, 0.014], [0.007, 0.014]]) b.add('box', { x, z, sx: 0.0035, sy: 0.016, sz: 0.0035 }, '#4a3628', null);
+    return b.geometry(true);
+  }
   b.add('blob', { x: 0, y: 0.018, z: 0, sx: 0.02, sy: 0.016, sz: 0.026 }, '#f4f1ea', null);
   b.add('box', { x: 0, y: 0.018, z: 0.026, sx: 0.013, sy: 0.014, sz: 0.014 }, '#3a3430', null);
   for (const [x, z] of [[-0.009, -0.012], [0.009, -0.012], [-0.009, 0.012], [0.009, 0.012]]) b.add('box', { x, z, sx: 0.004, sy: 0.012, sz: 0.004 }, '#3a3430', null);
   return b.geometry(true);
 }
-function walkerGeometry(head) {
+function walkerGeometry(head, hat = null) {
   const b = new Builder();
-  if (head) b.add('ico', { x: 0, y: 0.04, z: 0, sx: 0.0085 }, '#f0c9a0', null);
-  else b.add('cone', { x: 0, z: 0, sx: 0.012, sy: 0.036 }, '#ffffff', null);
+  if (head) {
+    b.add('ico', { x: 0, y: 0.04, z: 0, sx: 0.0085 }, '#f0c9a0', null);
+    if (hat) {
+      // A knitted cap with a bobble.
+      b.add('cone', { x: 0, y: 0.043, z: 0, sx: 0.0092, sy: 0.013 }, hat[0], null);
+      b.add('ico', { x: 0, y: 0.057, z: 0, sx: 0.0035 }, hat[1], null);
+    }
+  } else b.add('cone', { x: 0, z: 0, sx: 0.012, sy: 0.036 }, '#ffffff', null);
   return b.geometry(true);
 }
 function bladeGeometry() {
@@ -450,12 +499,11 @@ function bladeGeometry() {
   return b.geometry(true);
 }
 
-const CLOTHES = ['#b5483d', '#3f6fb5', '#d7a933', '#5f8d4e', '#7d5aa6', '#c97b3b', '#e9e1cf', '#556070'];
 
 export function createLife(scene) {
   const plain = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, flatShading: true });
   const MAX_SHEEP = 220, MAX_WALKERS = 200, MAX_SMOKE = 160;
-  const sheepMesh = new T.InstancedMesh(sheepGeometry(), plain, MAX_SHEEP);
+  const sheepMesh = new T.InstancedMesh(animalGeometry(), plain, MAX_SHEEP);
   const bodyMesh = new T.InstancedMesh(walkerGeometry(false), plain, MAX_WALKERS);
   const headMesh = new T.InstancedMesh(walkerGeometry(true), plain, MAX_WALKERS);
   const smokeMat = new T.MeshLambertMaterial({ color: '#f4f2ee', emissive: '#55524c', transparent: true, opacity: 0.32, depthWrite: false });
@@ -492,15 +540,17 @@ export function createLife(scene) {
       const s = pts[Math.floor(rng() * pts.length)];
       sheep.push({ pts, x: s[0], z: s[1], tx: s[0], tz: s[1], h: rng() * TAU, wait: rng() * 3, born: lifeUniforms.uTime.value + 1.2 + rng(), bob: rng() * TAU });
     }
-    for (const { route, monk } of agents.walkers) {
+    const P = activeTheme().life;
+    for (const { route, monk, skater } of agents.walkers) {
       if (walkers.length >= MAX_WALKERS) break;
-      const many = monk ? 2 : rng() < 0.75 ? 1 : 0;
+      const many = monk || skater ? 2 : rng() < 0.75 ? 1 : 0;
       const pts = route.map(p => toWorld(tile, p));
       for (let k = 0; k < many; k++) {
         const i = walkers.length;
-        const tint = color(monk ? '#6b4f3a' : CLOTHES[Math.floor(rng() * CLOTHES.length)]);
+        const tint = color(monk ? P.monk : P.clothes[Math.floor(rng() * P.clothes.length)]);
         bodyMesh.instanceColor.setXYZ(i, tint.r, tint.g, tint.b);
-        walkers.push({ pts, s: rng() * (pts.length - 1), dir: rng() < 0.5 ? 1 : -1, speed: (monk ? 0.9 : 1.6) * (0.7 + rng() * 0.6), loop: !!monk, born: lifeUniforms.uTime.value + 1.4 + rng(), pause: 0 });
+        const speed = skater ? 2.4 : monk ? 0.9 : 1.6;
+        walkers.push({ pts, s: skater ? k * (pts.length - 1) / 2 : rng() * (pts.length - 1), dir: skater ? 1 : rng() < 0.5 ? 1 : -1, speed: speed * (0.7 + rng() * 0.6), loop: !!(monk || skater), glide: !!skater, born: lifeUniforms.uTime.value + 1.4 + rng(), pause: 0 });
       }
       bodyMesh.instanceColor.needsUpdate = true;
     }
@@ -582,8 +632,9 @@ export function createLife(scene) {
       const a = w.pts[k], b = w.pts[k + 1];
       const x = a[0] + (b[0] - a[0]) * f, z = a[1] + (b[1] - a[1]) * f;
       const g = grow(t, w.born), moving = w.pause <= 0;
-      dummy.position.set(x, TOP + (moving ? Math.abs(Math.sin(t * 12 + i)) * 0.006 : 0), z);
-      dummy.rotation.set(0, Math.atan2((b[0] - a[0]) * w.dir, (b[1] - a[1]) * w.dir), moving ? Math.sin(t * 12 + i) * 0.08 : 0);
+      // Walkers bob along; skaters glide, leaning into the curve.
+      dummy.position.set(x, TOP + (moving && !w.glide ? Math.abs(Math.sin(t * 12 + i)) * 0.006 : w.glide ? 0.005 : 0), z);
+      dummy.rotation.set(0, Math.atan2((b[0] - a[0]) * w.dir, (b[1] - a[1]) * w.dir), w.glide ? 0.28 + Math.sin(t * 3 + i) * 0.1 : moving ? Math.sin(t * 12 + i) * 0.08 : 0);
       dummy.scale.setScalar(Math.max(0.001, g));
       dummy.updateMatrix();
       bodyMesh.setMatrixAt(i, dummy.matrix);
@@ -629,5 +680,17 @@ export function createLife(scene) {
     }
   }
 
-  return { add, clear, update, get counts() { return { sheep: sheep.length, walkers: walkers.length, chimneys: chimneys.length }; } };
+  /** Swap the animals, hats and smoke for the active theme (call before re-adding tiles). */
+  function setTheme() {
+    const P = activeTheme().life;
+    sheepMesh.geometry.dispose();
+    sheepMesh.geometry = animalGeometry(P.animal);
+    headMesh.geometry.dispose();
+    headMesh.geometry = walkerGeometry(true, P.hat);
+    smokeMat.color.set(P.smoke.color);
+    smokeMat.emissive.set(P.smoke.emissive);
+    smokeMat.opacity = P.smoke.opacity;
+  }
+
+  return { add, clear, update, setTheme, get counts() { return { sheep: sheep.length, walkers: walkers.length, chimneys: chimneys.length }; } };
 }

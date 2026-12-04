@@ -201,3 +201,22 @@ test('the host can open the game with the river, and every client gets it', () =
   assert.equal(g.actions.length, 2);
   assert.deepEqual(restoreGame(g.game, g.actions).flow, room.engineOf(g).flow);
 });
+
+test('the player whose turn it is can show where they are trying the tile', () => {
+  const g = table('b');
+  room.applyAction(g, HOST_ID, { action: 'start', seed: 11 });
+  const me = turnPid(g), them = otherPid(g, me);
+  const [m] = legalPlacements(room.engineOf(g));
+  room.applyAction(g, them, { action: 'peek', x: m.x, y: m.y, rot: m.rot });
+  assert.equal(room.snapshotFor(g, me).peek, null, 'only the player whose turn it is');
+  room.applyAction(g, me, { action: 'peek', x: 40, y: 40, rot: 0 });
+  assert.equal(room.snapshotFor(g, them).peek, null, 'a spot where the tile cannot go is ignored');
+  room.applyAction(g, me, { action: 'peek', x: m.x, y: m.y, rot: m.rot, locked: true });
+  assert.deepEqual(room.snapshotFor(g, them).peek, { x: m.x, y: m.y, rot: m.rot, locked: true, at: 0 });
+  assert.equal(g.actions.length, 0, 'a peek is not a move');
+  room.applyAction(g, me, { action: 'peek' });
+  assert.equal(room.snapshotFor(g, them).peek, null, 'it can be taken back');
+  room.applyAction(g, me, { action: 'peek', x: m.x, y: m.y, rot: m.rot });
+  room.applyAction(g, me, { action: 'tile', x: m.x, y: m.y, rot: m.rot });
+  assert.equal(room.snapshotFor(g, them).peek, null, 'laying the tile clears it');
+});

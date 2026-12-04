@@ -678,20 +678,33 @@ export function createWorld(canvas, { onTap, onHover, onRightTap } = {}) {
   }
 
   const ghost = new T.Group();
-  const ghostBox = new T.Mesh(boxGeo, new T.MeshStandardMaterial({ vertexColors: true, transparent: true, opacity: 0.55, roughness: 1 }));
+  const ghostBoxMat = new T.MeshStandardMaterial({ vertexColors: true, transparent: true, opacity: 0.55, roughness: 1 });
+  const ghostBox = new T.Mesh(boxGeo, ghostBoxMat);
   const ghostTopMat = new T.MeshStandardMaterial({ transparent: true, opacity: 0.92, roughness: 0.9, emissive: '#ffffff', emissiveIntensity: 0.08 });
   const ghostTop = new T.Mesh(topGeo, ghostTopMat);
   ghostTop.position.y = TOP + 0.001;
   ghost.add(ghostBox, ghostTop);
   ghost.visible = false;
   scene.add(ghost);
+  // Another player's ghost also gets a glowing frame in their colour on the board below it.
+  const ghostFrameMat = new T.MeshBasicMaterial({ map: slotTex, color: '#ffffff', transparent: true, opacity: 1, depthWrite: false, toneMapped: false });
+  const ghostFrame = new T.Mesh(new T.PlaneGeometry(1.15, 1.15).rotateX(-Math.PI / 2), ghostFrameMat);
+  ghostFrame.visible = false;
+  ghostFrame.renderOrder = -1; // drawn before the see-through ghost so it shows through it
+  scene.add(ghostFrame);
   const ghostState = { x: 0, y: 0, rot: 0, angle: 0, lift: 0.18, valid: true, locked: false };
-  function setGhost(type, x, y, rot, { valid = true, locked = false, snap = false } = {}) {
+  function setGhost(type, x, y, rot, { valid = true, locked = false, snap = false, tint = null } = {}) {
     const mat = topMaterial(type);
     ghostTopMat.map = mat.map;
     ghostTopMat.needsUpdate = true;
-    ghostTopMat.emissive.set(valid ? '#ffffff' : '#ff3b2f');
-    ghostTopMat.emissiveIntensity = valid ? 0.06 : 0.45;
+    // Another player's ghost glows faintly in their colour.
+    ghostTopMat.emissive.set(!valid ? '#ff3b2f' : tint || '#ffffff');
+    ghostTopMat.emissiveIntensity = !valid ? 0.45 : tint ? 0.35 : 0.06;
+    // See-through, so it never reads as a tile that is already down.
+    ghostTopMat.opacity = tint ? 0.62 : 0.92;
+    ghostBoxMat.opacity = tint ? 0.3 : 0.55;
+    ghostFrame.visible = Boolean(tint);
+    if (tint) ghostFrameMat.color.set(tint);
     if (!ghost.visible || snap) {
       ghost.position.set(x, 0.18, y);
       ghostState.angle = -rot * Math.PI / 2;
@@ -699,7 +712,7 @@ export function createWorld(canvas, { onTap, onHover, onRightTap } = {}) {
     Object.assign(ghostState, { x, y, rot, valid, locked });
     ghost.visible = true;
   }
-  const hideGhost = () => { ghost.visible = false; };
+  const hideGhost = () => { ghost.visible = false; ghostFrame.visible = false; };
 
   const optionGroup = new T.Group();
   scene.add(optionGroup);
@@ -871,6 +884,10 @@ export function createWorld(canvas, { onTap, onHover, onRightTap } = {}) {
       while (d < -Math.PI) d += TAU;
       ghostState.angle += d * Math.min(1, dt * 14);
       ghost.rotation.y = ghostState.angle;
+      if (ghostFrame.visible) {
+        ghostFrame.position.set(ghost.position.x, TOP + 0.004, ghost.position.z);
+        ghostFrameMat.opacity = 0.8 + Math.sin(now * 4) * 0.2;
+      }
     }
     slotMat.opacity = 0.6 + Math.sin(now * 3) * 0.25;
     for (const g of optionGroup.children) {
@@ -951,6 +968,7 @@ export function createWorld(canvas, { onTap, onHover, onRightTap } = {}) {
     rig, camera, renderer, setTheme,
     get now() { return now; },
     get bounds() { return { ...bounds }; },
+    get ghost() { return { visible: ghost.visible, ...ghostState }; },
     reset, addTile, addFollower, recallFollower, celebrate, flagTown, highlight, popup, burst, wait, tween,
     showSlots, hideSlots, hotSlot, setGhost, hideGhost, showOptions, hideOptions,
     pickCell, pickOption, setTime, setAmbience, onFrame: fn => listeners.push(fn),

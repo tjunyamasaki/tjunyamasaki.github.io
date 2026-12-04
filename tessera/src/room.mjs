@@ -3,7 +3,7 @@
 // checks every move with the rules engine. Because the engine is deterministic,
 // clients only need the seed and the actions to rebuild the same kingdom.
 import { PALETTE, normalizeHex, clashWith, freeColor as freeSeatColor } from './colors.mjs';
-import { createGame as createEngine, restoreGame as restoreEngine, placeTile, placeFollower, followerOptions } from './game.mjs';
+import { createGame as createEngine, restoreGame as restoreEngine, placeTile, placeFollower, followerOptions, fits } from './game.mjs';
 import { chooseMove } from './ai.mjs';
 import { createRng, shuffle } from './rng.mjs';
 
@@ -150,6 +150,20 @@ export function applyAction(game, pid, intent) {
     return {};
   }
 
+  if (action === 'peek') {
+    // Where the player whose turn it is is trying the tile: shown to everyone
+    // else as a ghost. It never enters the game record.
+    const e = engineOf(game);
+    if (game.phase !== 'playing' || !e || e.phase !== 'tile') return {};
+    const seat = game.seats[e.current];
+    if (seat.kind !== 'human' || seat.pid !== pid || seat.auto) return {};
+    if (intent.x == null) { game.peek = null; return {}; }
+    const x = Number(intent.x), y = Number(intent.y), rot = Number(intent.rot);
+    if (![x, y, rot].every(Number.isInteger) || rot < 0 || rot > 3 || !fits(e, e.tile, x, y, rot)) return {};
+    game.peek = { x, y, rot, locked: Boolean(intent.locked), at: game.actions.length };
+    return {};
+  }
+
   if (action === 'tile' || action === 'follower') {
     const e = engineOf(game);
     if (game.phase !== 'playing' || !e || e.phase === 'over') return fail(game, pid, 'The game is not running.');
@@ -166,6 +180,7 @@ export function applyAction(game, pid, intent) {
       return fail(game, pid, err.message || String(err));
     }
     game.actions = e.actions.slice();
+    game.peek = null;
     if (e.phase === 'over') game.phase = 'over';
     return action === 'follower' ? botPause(game) : {};
   }
@@ -274,5 +289,7 @@ export function snapshotFor(game, pid) {
     round: game.round,
     current: e ? e.current : -1,
     notice: game.notice && game.notice.to === pid ? game.notice : null,
+    // A peek only counts for the board it was made on.
+    peek: game.peek && game.peek.at === game.actions.length ? game.peek : null,
   };
 }

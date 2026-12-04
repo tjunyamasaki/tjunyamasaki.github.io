@@ -166,6 +166,7 @@ async function beginTurn() {
   byCell = new Map();
   if (room) {
     showCard(true);
+    peekSent = 'null';
     if (!myTurn()) return waitRemote();
     if (g.phase === 'follower') return followerStep();
   }
@@ -199,6 +200,11 @@ function hover(px, py) {
   const key = cell && cellKey(...cell);
   if (key === hovered) return;
   hovered = key;
+  showHover(cell);
+  sharePeek();
+}
+
+function showHover(cell) {
   if (!cell) { world.hideGhost(); world.hotSlot(null, null); canvas.classList.remove('pointing'); return; }
   const rots = rotsAt(...cell);
   if (rots.length) {
@@ -213,6 +219,42 @@ function hover(px, py) {
   }
 }
 
+// ---- Sharing where this player is trying the tile (online only)
+let peekSent = 'null';
+let peekTimer = 0;
+let peekLast = 0;
+function currentPeek() {
+  if (ui !== 'place' || !g) return null;
+  if (pending) return { x: pending.x, y: pending.y, rot: pending.rot, locked: true };
+  if (!hovered) return null;
+  const [x, y] = hovered.split(',').map(Number);
+  const rots = rotsAt(x, y);
+  if (!rots.length) return null;
+  return { x, y, rot: rots.includes(preferred) ? preferred : rots[0], locked: false };
+}
+/** Tell the table where the tile is being tried, at most ~8 times a second and only on change. */
+function sharePeek() {
+  if (!room?.conn) return;
+  clearTimeout(peekTimer);
+  const wait = Math.max(0, 120 - (performance.now() - peekLast));
+  peekTimer = setTimeout(() => {
+    const peek = ui === 'place' ? currentPeek() : null;
+    const key = JSON.stringify(peek);
+    if (key === peekSent || !room?.conn) return;
+    peekSent = key;
+    peekLast = performance.now();
+    room.conn.send('peek', peek || {});
+  }, wait);
+}
+
+/** Draw the current player's peek as a ghost, when watching someone else's turn. */
+function showPeek() {
+  const pk = room?.state?.peek;
+  if (ui === 'remote' && g && g.phase === 'tile' && g.tile >= 0 && pk && pk.at === g.actions.length && !myTurn()) {
+    world.setGhost(g.tile, pk.x, pk.y, pk.rot, { valid: true, locked: pk.locked, tint: player().color });
+  } else if (ui === 'remote') world.hideGhost();
+}
+
 function lock(x, y, rot) {
   pending = { x, y, rot };
   preferred = rot;
@@ -223,6 +265,7 @@ function lock(x, y, rot) {
   const many = rotsAt(x, y).length > 1;
   setBar({ hint: many ? 'Turn it with ↻ (or tap it again), then press <b>Place</b>.' : 'It fits only this way. Press <b>Place</b> to lay it.', mode: 'place' });
   audio.rotate();
+  sharePeek();
 }
 
 function tap(px, py) {
@@ -253,8 +296,9 @@ function rotate(dir) {
   } else {
     preferred = (preferred + dir + 4) % 4;
     showCard();
-    hovered = null;
+    if (hovered) showHover(hovered.split(',').map(Number));
     audio.rotate();
+    sharePeek();
   }
 }
 
@@ -636,7 +680,7 @@ function waitRemote() {
   if (room.lost) return showLost();
   ui = 'remote';
   world.hideSlots();
-  world.hideGhost();
+  showPeek();
   renderPlayers();
   const seat = seatAt(g.current);
   const p = player();
@@ -1052,7 +1096,7 @@ addEventListener('keydown', e => {
   else if (k === 'm') toggleSound();
   else if (k === 'f' && g) { const t = g.tiles[g.last >= 0 ? g.last : 0]; world.rig.focus(t.x, t.y); }
   else if (k === 'escape') {
-    if (ui === 'place' && pending) { pending = null; world.hideGhost(); hovered = null; setBar({ hint: placeHint(), mode: 'place' }); }
+    if (ui === 'place' && pending) { pending = null; world.hideGhost(); hovered = null; setBar({ hint: placeHint(), mode: 'place' }); sharePeek(); }
     else if (ui !== 'title' && ui !== 'lobby') $('menu').showModal();
   }
 });

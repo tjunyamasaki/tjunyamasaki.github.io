@@ -1,3 +1,4 @@
+import { PALETTE, normalizeHex, clashWith, freeColor } from './colors.mjs';
 import { createWorld } from './world.js';
 import { createAudio } from './audio.js';
 import { TILE_TYPES } from './tiles.mjs';
@@ -10,7 +11,7 @@ import { THEMES } from './themes.mjs';
 const $ = id => document.getElementById(id);
 const SAVE_KEY = 'tessera.save.v1';
 const SETTINGS_KEY = 'tessera.settings.v1';
-const COLORS = ['#e0453a', '#3d7fe6', '#f0c330', '#a05ee0', '#3b3f4a'];
+const COLORS = PALETTE;
 const BOT_NAMES = ['Brann', 'Wren', 'Odile', 'Piet', 'Mabel', 'Ansel', 'Isolde', 'Corvin', 'Elske', 'Tamsin'];
 const KIND_LABEL = { human: 'Person', easy: 'Easy bot', normal: 'Steady bot', hard: 'Cunning bot' };
 const NOUN = { city: 'town', road: 'road', monastery: 'abbey', field: 'meadow' };
@@ -402,6 +403,28 @@ function save() {
   });
 }
 
+/**
+ * Wire a seat row's colour picker. The row previews the colour while the
+ * picker is open; `commit(hex)` decides on close, and a refusal puts the old
+ * colour back.
+ */
+function pickColor(row, current, commit) {
+  const input = row.querySelector('input.swatch');
+  if (!input) return;
+  let before = normalizeHex(current) || COLORS[0];
+  const preview = hex => { row.style.setProperty('--seat', hex); input.value = hex; };
+  input.addEventListener('focus', () => { pickerOpen = true; });
+  input.addEventListener('blur', () => { pickerOpen = false; flushLobby(); });
+  input.addEventListener('input', () => preview(input.value));
+  input.addEventListener('change', () => {
+    pickerOpen = false;
+    const hex = normalizeHex(input.value);
+    if (hex && hex !== before && commit(hex) !== false) before = hex;
+    else preview(before);
+    flushLobby();
+  });
+}
+
 function seatKind(seat) { return seat.kind === 'human' ? 'human' : seat.kind; }
 function renderSeats() {
   const box = $('seats');
@@ -410,18 +433,18 @@ function renderSeats() {
     const row = document.createElement('div');
     row.className = 'seat-row';
     row.style.setProperty('--seat', s.color);
-    row.innerHTML = `<button class="swatch" aria-label="Change colour for seat ${i + 1}" title="Change colour"></button>
-      <input value="${esc(s.name)}" maxlength="14" aria-label="Name for seat ${i + 1}">
+    row.innerHTML = `<input type="color" class="swatch" value="${normalizeHex(s.color) || COLORS[0]}" aria-label="Colour for seat ${i + 1}" title="Pick a colour">
+      <input class="seat-name-input" value="${esc(s.name)}" maxlength="14" aria-label="Name for seat ${i + 1}">
       <select aria-label="Who plays seat ${i + 1}">${Object.entries(KIND_LABEL).map(([k, l]) => `<option value="${k}" ${seatKind(s) === k ? 'selected' : ''}>${l}</option>`).join('')}</select>
       <button class="remove" aria-label="Remove seat ${i + 1}" ${settings.seats.length <= 2 ? 'disabled' : ''}>×</button>`;
-    row.querySelector('.swatch').onclick = () => {
-      const used = new Set(settings.seats.map(x => x.color));
-      let k = COLORS.indexOf(s.color);
-      for (let n = 0; n < COLORS.length; n++) { k = (k + 1) % COLORS.length; if (!used.has(COLORS[k])) break; }
-      s.color = COLORS[k];
-      renderSeats(); saveSettings();
-    };
-    row.querySelector('input').oninput = e => { s.name = e.target.value.trim() || `Player ${i + 1}`; saveSettings(); };
+    pickColor(row, s.color, hex => {
+      const clash = clashWith(settings.seats, hex, i);
+      if (clash >= 0) { toast(`Too close to ${/^you$/i.test(settings.seats[clash].name) ? 'your' : `${settings.seats[clash].name}’s`} colour. Pick something more different.`, 2800); return false; }
+      s.color = hex;
+      saveSettings();
+      return true;
+    });
+    row.querySelector('input:not(.swatch)').oninput = e => { s.name = e.target.value.trim() || `Player ${i + 1}`; saveSettings(); };
     row.querySelector('select').onchange = e => {
       s.kind = e.target.value;
       if (s.kind !== 'human' && /^(You|Player \d)$/.test(s.name)) s.name = BOT_NAMES.find(n => !settings.seats.some(x => x.name === n)) || s.name;
@@ -434,7 +457,7 @@ function renderSeats() {
 }
 $('add-seat').onclick = () => {
   if (settings.seats.length >= 5) return;
-  const color = COLORS.find(c => !settings.seats.some(s => s.color === c));
+  const color = freeColor(settings.seats);
   const name = BOT_NAMES.find(n => !settings.seats.some(s => s.name === n));
   settings.seats.push({ name, color, kind: 'normal' });
   renderSeats(); saveSettings();
@@ -767,7 +790,16 @@ function enterLobby() {
   demo();
 }
 
+// While a colour picker is open, other players' updates must not rebuild the
+// lobby (that would close the picker); they are drawn once it closes.
+let pickerOpen = false;
+let lobbyStale = false;
+function flushLobby() {
+  if (lobbyStale && !pickerOpen) { lobbyStale = false; if (room && ui === 'lobby') renderLobby(); }
+}
+
 function renderLobby() {
+  if (pickerOpen && room?.state) { lobbyStale = true; return; }
   const s = room?.state;
   $('lobby-code').textContent = room?.code || '·····';
   $('lobby-link').hidden = !room?.code;
@@ -791,10 +823,14 @@ function renderLobby() {
         ? `<select aria-label="Bot level for ${esc(seat.name)}">${['easy', 'normal', 'hard'].map(k => `<option value="${k}" ${seat.kind === k ? 'selected' : ''}>${KIND_LABEL[k]}</option>`).join('')}</select>`
         : `<span class="tag">${KIND_LABEL[seat.kind]}</span>`;
     const removable = s.isHost && seat.pid !== 'host';
-    row.innerHTML = `<button class="swatch" ${mine ? '' : 'disabled'} aria-label="${mine ? 'Change your colour' : `${esc(seat.name)}’s colour`}" title="${mine ? 'Change colour' : ''}"></button>
+    const canPick = mine || (s.isHost && seat.kind !== 'human');
+    const hex = normalizeHex(seat.color) || COLORS[0];
+    row.innerHTML = `${canPick
+      ? `<input type="color" class="swatch" value="${hex}" aria-label="${mine ? 'Your colour' : `Colour for ${esc(seat.name)}`}" title="Pick a colour">`
+      : `<span class="swatch" role="img" aria-label="${esc(seat.name)}’s colour"></span>`}
       <span class="seat-name">${esc(seat.name)}</span>${tag}
       <button class="remove" ${removable ? '' : 'hidden'} aria-label="Remove ${esc(seat.name)}">×</button>`;
-    if (mine) row.querySelector('.swatch').onclick = () => room.conn?.send('color');
+    if (canPick) pickColor(row, hex, pick => { room.conn?.send('color', mine ? { color: pick } : { seat: i, color: pick }); return true; });
     const level = row.querySelector('select');
     if (level) level.onchange = e => room.conn?.send('botLevel', { seat: i, level: e.target.value });
     if (removable) row.querySelector('.remove').onclick = () => room.conn?.send('removeSeat', { seat: i });

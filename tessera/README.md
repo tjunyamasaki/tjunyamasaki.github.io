@@ -18,7 +18,7 @@ Draw a tile, fit it to the kingdom, and send one of your seven followers to clai
   - An unfinished abbey scores 1 plus each neighbour.
   - Meadow farmers score 3 for every finished town their meadow touches.
 
-Up to five seats, each played by a person at this screen or by a bot (Easy, Steady or Cunning). The turn order is drawn at random for each game. Everyone lays the same number of tiles: the few tiles that don't divide evenly stay in the box, and a tile that fits nowhere goes back under the bag. The game saves after every turn, so you can close the page and continue later.
+Up to five seats, each played by a person at this screen or by a bot (Easy, Steady or Cunning). Tap a seat's colour square to pick any colour for it. Colours too close to another seat's are turned down so pieces stay easy to tell apart. The turn order is drawn at random for each game. Everyone lays the same number of tiles: the few tiles that don't divide evenly stay in the box, and a tile that fits nowhere goes back under the bag. The game saves after every turn, so you can close the page and continue later.
 
 ## The River
 
@@ -36,6 +36,7 @@ The twelve tiles: spring, lake, two straight stretches, two bends, a bridge, a b
 Each player can use their own device.
 
 - **Host a table.** Write your name and press **Host a table**. Share the five-letter code, or the invite link, with your friends. Add bots to fill empty seats, then press **Begin the kingdom**.
+- **Colours.** In the lobby, tap your colour square to pick any colour. The host also picks the bots' colours.
 - **Join a table.** Open the invite link, or type the code, write your name and press **Join**.
 - **If someone drops out,** their seat waits for them. Reloading the page and joining again puts them back in their seat. The host can also let a bot play for them until they return.
 - **If the host reloads,** they can press **Reopen your table** to carry on with the same code. Everyone else presses **Rejoin**.

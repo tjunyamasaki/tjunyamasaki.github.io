@@ -111,6 +111,13 @@ h1 em { color: var(--gold); font-weight: 400; }
 .seats { display: flex; flex-direction: column; gap: 8px; }
 .seat-row { display: grid; grid-template-columns: 40px 1fr 128px 36px; gap: 8px; align-items: center; }
 .seat-row .swatch { width: 40px; height: 40px; border-radius: 9px; border: 2px solid #ffffff30; background: var(--seat); }
+/* The swatch is a native colour picker (full RGB) dressed as a tile of colour. */
+.seat-row input.swatch { -webkit-appearance: none; appearance: none; padding: 0; cursor: pointer; position: relative; }
+.seat-row input.swatch::-webkit-color-swatch-wrapper { padding: 0; }
+.seat-row input.swatch::-webkit-color-swatch { border: 0; border-radius: 7px; }
+.seat-row input.swatch::-moz-color-swatch { border: 0; border-radius: 7px; }
+.seat-row input.swatch:hover { border-color: var(--gold); }
+.seat-row span.swatch { display: block; }
 .seat-row input, .seat-row select, .options select { min-height: 40px; width: 100%; min-width: 0; padding: 0 10px; border-radius: 9px; border: 1px solid var(--line); background: var(--field); color: var(--ink); font: 14px var(--sans); }
 .seat-row .remove { width: 36px; height: 40px; border: 0; background: none; color: var(--faint); font-size: 20px; }
 .seat-row .remove:hover { color: #ff8a7a; }

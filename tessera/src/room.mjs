@@ -2,6 +2,7 @@
 // authoritative: it keeps the seats, the game's seed and the action list, and
 // checks every move with the rules engine. Because the engine is deterministic,
 // clients only need the seed and the actions to rebuild the same kingdom.
+import { PALETTE, normalizeHex, clashWith, freeColor as freeSeatColor } from './colors.mjs';
 import { createGame as createEngine, restoreGame as restoreEngine, placeTile, placeFollower, followerOptions } from './game.mjs';
 import { chooseMove } from './ai.mjs';
 import { createRng, shuffle } from './rng.mjs';
@@ -9,7 +10,7 @@ import { createRng, shuffle } from './rng.mjs';
 export const HOST_ID = 'host';
 export const MAX_SEATS = 5;
 export const MAX_PLAYERS = MAX_SEATS;
-export const COLORS = ['#e0453a', '#3d7fe6', '#f0c330', '#a05ee0', '#3b3f4a'];
+export const COLORS = PALETTE;
 export const BOT_LEVELS = ['easy', 'normal', 'hard'];
 const BOT_NAMES = ['Brann', 'Wren', 'Odile', 'Piet', 'Mabel', 'Ansel', 'Isolde', 'Corvin', 'Elske', 'Tamsin'];
 const MAX_NAME = 14;
@@ -21,9 +22,7 @@ const engines = new WeakMap();
 export const cleanName = (raw, fallback = 'Player') => String(raw || '').replace(/\s+/g, ' ').trim().slice(0, MAX_NAME) || fallback;
 const isBotSeat = seat => seat.kind !== 'human' || Boolean(seat.auto);
 
-function freeColor(game) {
-  return COLORS.find(c => !game.seats.some(s => s.color === c)) || COLORS[0];
-}
+const freeColor = game => freeSeatColor(game.seats);
 
 function seatOf(game, pid) {
   return game.seats.findIndex(s => s.kind === 'human' && s.pid === pid);
@@ -127,12 +126,27 @@ export function applyAction(game, pid, intent) {
   const isHost = pid === HOST_ID;
 
   if (action === 'color') {
-    const i = seatOf(game, pid);
-    if (game.phase !== 'lobby' || i < 0) return {};
-    const used = new Set(game.seats.map(s => s.color));
-    let k = COLORS.indexOf(game.seats[i].color);
-    for (let n = 0; n < COLORS.length; n++) { k = (k + 1) % COLORS.length; if (!used.has(COLORS[k])) break; }
-    game.seats[i].color = COLORS[k];
+    // Players pick their own colour; the host also picks the bots'.
+    if (game.phase !== 'lobby') return {};
+    let i = seatOf(game, pid);
+    if (intent.seat != null && intent.seat !== i) {
+      const seat = game.seats[intent.seat];
+      if (!isHost || !seat || seat.kind === 'human') return {};
+      i = intent.seat;
+    }
+    if (i < 0) return {};
+    if (intent.color == null) {
+      // No colour given: step to the next palette colour nobody is close to.
+      let k = COLORS.indexOf(game.seats[i].color);
+      for (let n = 0; n < COLORS.length; n++) { k = (k + 1) % COLORS.length; if (clashWith(game.seats, COLORS[k], i) < 0) break; }
+      game.seats[i].color = COLORS[k];
+      return {};
+    }
+    const hex = normalizeHex(intent.color);
+    if (!hex) return fail(game, pid, 'That is not a colour.');
+    const clash = clashWith(game.seats, hex, i);
+    if (clash >= 0) return fail(game, pid, `Too close to ${game.seats[clash].name}’s colour. Pick something more different.`);
+    game.seats[i].color = hex;
     return {};
   }
 

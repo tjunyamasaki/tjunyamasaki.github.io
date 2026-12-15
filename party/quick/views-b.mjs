@@ -303,9 +303,19 @@ export function mash(env) {
       const lookX = taps ? Math.max(-1, Math.min(1, (sx[last] - cx) / 120)) : 0;
       eyes(R, cx, my - ry * 0.58, rx * 0.3, rx * 0.17, lookX, taps ? 0.6 : 0, chomp > 0.4 ? EYES.happy : EYES.open);
 
+      // the buffet, hovering just out of reach
+      const shelfY = my - ry * 1.3 - Math.min(box.h * 0.2, 130);
+      for (let i = 0; i < 3; i++) {
+        dx = cx + (i - 1) * W * 0.3;
+        dy = shelfY + Math.sin(t / 260 + i * 1.7) * 7 + Math.abs(i - 1) * 12;
+        dr = 15;
+        drot = Math.sin(t / 700 + i * 2.1) * 0.5;
+        const kind = (p.snack + i) % 3;
+        if (kind === 0) R.shape('pink', donut, 0, 'evenodd'); else if (kind === 1) R.shape('blue', fish); else R.shape('yellow', cheese);
+      }
       // snacks in flight
       for (let i = 0; i < N; i++) {
-        const u = (t - st[i]) / 190;
+        const u = (t - st[i]) / 210;
         if (u < 0 || u > 1.2) continue;
         if (u >= 1) { st[i] = -1e9; chompAt = t; R.burst(cx, mouthY, 'yellow', 3, 240, 2.6); continue; }
         dx = lerp(sx[i], cx, u);

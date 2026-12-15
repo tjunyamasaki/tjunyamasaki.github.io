@@ -4,7 +4,7 @@
 // state (the lock being solved, a throw the host has not confirmed yet).
 
 import {
-  MAGENTA, CYAN, YELLOW, WHITE, setBase, drawBlob, sigilSprite, drawSprite, clearSprites, glow, faint, vtext, textWidth,
+  PAL, MAGENTA, CYAN, YELLOW, WHITE, setBase, makeCanvas, freeze, drawBlob, sigilSprite, drawSprite, clearSprites, glow, faint, vtext, textWidth,
   spark, burst, debris, shockwave, pop, stepFx, drawFx, clearFx, arcPath, fxBusy,
 } from './gfx.mjs';
 import { SIGILS, MASK } from './sigils.mjs';
@@ -25,8 +25,7 @@ export function createStage({ canvas, tagLayer, now, send, audio, buzz, onPrompt
   const ctx = canvas.getContext('2d', { alpha: false });
   let W = 1; let H = 1; let dpr = 1;
   let cx = 0; let cy = 0; let rx = 100; let ry = 100; let seatR = 26; let lockR = 90;
-  let insetTop = 64; let insetBottom = 104; let promptY = 500;
-  let haze = null;
+  let insetTop = 64; let insetBottom = 104; let promptY = 500; let safeTop = 0;
 
   let mode = 'menu';
   let view = null;
@@ -85,9 +84,9 @@ export function createStage({ canvas, tagLayer, now, send, audio, buzz, onPrompt
 
   // ───────────────────────── layout ─────────────────────────
 
-  function resize(w, h, ratio, top, bottom) {
+  function resize(w, h, ratio, top, bottom, safe = 0) {
     W = Math.max(1, w); H = Math.max(1, h); dpr = ratio;
-    insetTop = top; insetBottom = bottom;
+    insetTop = top; insetBottom = bottom; safeTop = safe;
     canvas.width = Math.round(W * dpr);
     canvas.height = Math.round(H * dpr);
     cx = W / 2;
@@ -95,22 +94,66 @@ export function createStage({ canvas, tagLayer, now, send, audio, buzz, onPrompt
     // and the bottom edge, so tall phones do not leave the prompt stranded.
     const avail = Math.max(160, H - insetTop - insetBottom);
     seatR = clamp(W * 0.074, 22, 34);
-    if (avail < 380) seatR = Math.max(18, seatR * 0.8);
+    if (avail < 380) seatR = Math.max(20, seatR * 0.78);
     rx = Math.min(W / 2 - seatR - 10, 220);
     ry = clamp(Math.min(avail / 2 - seatR - 18, rx * 1.42), 60, 400);
     const block = 2 * ry + 2 * seatR + 36;
     cy = insetTop + Math.max(0, avail - block) * 0.45 + seatR + ry;
     promptY = cy + ry + seatR + 36;
     lockR = clamp(Math.min(rx, ry) - seatR - 16, 40, 122);
-    const y0 = H * 0.6;
-    haze = ctx.createLinearGradient(0, y0, 0, y0 + (H - y0) * 0.75);
-    haze.addColorStop(0, 'rgba(0,0,0,1)');
-    haze.addColorStop(1, 'rgba(0,0,0,0)');
     clearSprites();
+    buildRing();
     logoMetrics();
     seatPositions(0);
     placeTags(true);
   }
+
+  // The dotted ring track is static for a given layout, so it is rendered
+  // once (with real blur) into two cached layers: cyan, and the magenta that
+  // fades in over it as the fuse burns.
+  const ringLayer = [null, null];
+  const RING_PAD = 16;
+  function buildRing() {
+    const w = (rx + RING_PAD) * 2;
+    const h = (ry + RING_PAD) * 2;
+    [CYAN, MAGENTA].forEach((col, i) => {
+      ringLayer[i]?.close?.();
+      const c = makeCanvas(w * dpr, h * dpr);
+      const g = c.getContext('2d');
+      g.scale(dpr, dpr);
+      g.lineCap = 'round';
+      g.setLineDash(DASH_TRACK);
+      g.beginPath();
+      g.ellipse(w / 2, h / 2, rx, ry, 0, 0, TAU);
+      g.strokeStyle = PAL[col];
+      g.shadowColor = PAL[col];
+      g.shadowBlur = 9;
+      g.lineWidth = 1.7;
+      g.stroke();
+      g.shadowBlur = 3;
+      g.stroke();
+      ringLayer[i] = freeze(c);
+    });
+  }
+
+  function drawRing(heat) {
+    const w = (rx + RING_PAD) * 2;
+    const h = (ry + RING_PAD) * 2;
+    ctx.globalAlpha = 0.8;
+    ctx.drawImage(ringLayer[0], cx - w / 2, cy - h / 2, w, h);
+    if (heat > 0.04) {
+      ctx.globalAlpha = Math.min(1, heat * 1.1) * (0.65 + Math.sin(time * (6 + heat * 30)) * 0.35);
+      ctx.drawImage(ringLayer[1], cx - w / 2, cy - h / 2, w, h);
+    }
+    // current running round the track, faster as the fuse burns
+    ringPhase += (0.35 + heat * 2.6) * (lastDt || 0.016);
+    for (let k = 0; k < 3; k++) {
+      const a = ringPhase + (k * TAU) / 3;
+      drawBlob(ctx, heat > 0.55 ? MAGENTA : CYAN, cx + Math.cos(a) * rx, cy + Math.sin(a) * ry, 9 + heat * 6, 0.75);
+    }
+  }
+  let ringPhase = 0;
+  let lastDt = 0.016;
 
   function seatPositions(t) {
     const w = wobble > 0 ? wobble / 0.7 : 0;
@@ -499,24 +542,30 @@ export function createStage({ canvas, tagLayer, now, send, audio, buzz, onPrompt
     gridPhase = (gridPhase + dt * speed) % 1;
     const y0 = H * 0.6;
     const depth = H - y0;
-    ctx.beginPath();
-    for (let k = -8; k <= 8; k++) {
-      ctx.moveTo(cx + k * W * 0.02, y0);
-      ctx.lineTo(cx + k * W * 0.24, H + 4);
+    // rays to the vanishing point, drawn in three bands that brighten towards
+    // the viewer (no gradient: gradient strokes are slow to rasterise)
+    for (let band = 0; band < 3; band++) {
+      const f0 = band === 0 ? 0 : band === 1 ? 0.16 : 0.42;
+      const f1 = band === 0 ? 0.16 : band === 1 ? 0.42 : 1.02;
+      ctx.beginPath();
+      for (let k = -8; k <= 8; k++) {
+        const xt = cx + k * W * 0.02;
+        const xb = cx + k * W * 0.24;
+        ctx.moveTo(xt + (xb - xt) * f0, y0 + depth * f0);
+        ctx.lineTo(xt + (xb - xt) * f1, y0 + depth * f1);
+      }
+      faint(ctx, MAGENTA, 1, alpha * (band === 0 ? 0.18 : band === 1 ? 0.5 : 1));
     }
+    // cross lines rolling towards the viewer, each bowed by the tube's curvature
     for (let j = 0; j < 9; j++) {
       const f = (j + gridPhase) / 9;
       const y = y0 + depth * f * f * (0.35 + 0.65 * f);
-      const bow = 2 + 7 * f; // the tube's curvature
+      const bow = 2 + 7 * f;
+      ctx.beginPath();
       ctx.moveTo(-4, y + bow);
       ctx.quadraticCurveTo(cx, y - bow, W + 4, y + bow);
+      faint(ctx, MAGENTA, 1, alpha * Math.min(1, 0.12 + f * 1.5));
     }
-    faint(ctx, MAGENTA, 1, alpha);
-    ctx.globalCompositeOperation = 'source-over';
-    ctx.globalAlpha = 1;
-    ctx.fillStyle = haze;
-    ctx.fillRect(-20, y0 - 2, W + 40, depth * 0.75);
-    ctx.globalCompositeOperation = 'lighter';
     ctx.beginPath();
     ctx.moveTo(-4, y0 + 4);
     ctx.quadraticCurveTo(cx, y0 - 4, W + 4, y0 + 4);
@@ -729,13 +778,8 @@ export function createStage({ canvas, tagLayer, now, send, audio, buzz, onPrompt
 
     drawGrid(0.3 + heat * 0.2, 0.12 + heat * 0.9, dt);
 
-    // the ring
-    ctx.setLineDash(DASH_TRACK);
-    ctx.lineDashOffset = -time * (10 + heat * 70);
-    ctx.beginPath(); ctx.ellipse(cx, cy, rx, ry, 0, 0, TAU);
-    faint(ctx, CYAN, 1.3, 0.55);
-    if (heat > 0.05) faint(ctx, MAGENTA, 1.3, heat * 0.9 * (0.6 + Math.sin(time * (6 + heat * 30)) * 0.4));
-    ctx.setLineDash(SOLID);
+    lastDt = dt;
+    drawRing(heat);
 
     drawSeats(t, heat, aiming);
 
@@ -859,7 +903,7 @@ export function createStage({ canvas, tagLayer, now, send, audio, buzz, onPrompt
   const logo = { h1: 50, y1: 60, h2: 70, y2: 140, fy: 200 };
   function logoMetrics() {
     logo.h1 = Math.min(W * 0.15, 62, H * 0.085);
-    logo.y1 = Math.max(50, H * 0.1) + (insetTop - 84);
+    logo.y1 = Math.max(50, H * 0.1) + safeTop;
     logo.h2 = logo.h1 * 1.42;
     logo.y2 = logo.y1 + logo.h1 * 0.5 + logo.h2 * 0.5 + logo.h1 * 0.34;
     logo.fy = logo.y2 + logo.h2 * 0.5 + logo.h1 * 0.52;
@@ -910,7 +954,7 @@ export function createStage({ canvas, tagLayer, now, send, audio, buzz, onPrompt
     drawGrid(0.42, 0.2, dt);
     if (!winner) return;
     const r = winnerR();
-    const y = insetTop - 32 + r * 2;
+    const y = safeTop + 52 + r * 2;
     const sig = SIGILS[winner.shape] || SIGILS[0];
     drawBlob(ctx, winner.col, cx, y, r * 3.2, 0.4 + Math.sin(time * 3) * 0.08);
     drawSprite(ctx, sigilSprite(sig, winner.col, r, dpr, false), cx, y, sig.wobble ? Math.sin(time * 2.2) * sig.wobble : time * sig.spin * 1.5, 1 + Math.sin(time * 4) * 0.03, 1);
@@ -925,7 +969,7 @@ export function createStage({ canvas, tagLayer, now, send, audio, buzz, onPrompt
     if (!reduced && time >= fireworkAt) {
       fireworkAt = time + 0.5 + Math.random() * 0.8;
       const fx0 = W * (0.12 + Math.random() * 0.76);
-      const fy0 = insetTop + Math.random() * H * 0.3;
+      const fy0 = safeTop + 60 + Math.random() * H * 0.3;
       const col = (Math.random() * 3) | 0;
       debris(fx0, fy0, 22, 260, 1.0, col);
       burst(fx0, fy0, 26, 300, 0.7, col);
@@ -976,7 +1020,7 @@ export function createStage({ canvas, tagLayer, now, send, audio, buzz, onPrompt
     /** Seat centre in stage pixels (for tests and screenshots). */
     seat: (id) => { const i = seatOf(id); return i < 0 ? null : { x: seatX[i], y: seatY[i] }; },
     get promptY() { return promptY; },
-    get menuTop() { return logo.fy + 26 - (insetTop - 84); },
+    get menuTop() { return logo.fy + 26 - safeTop; },
     get resultsTop() { return 52 + winnerR() * 4.1; },
     get center() { return { x: cx, y: cy, lockR, seatR }; },
     get busy() { return fxBusy() || shake > 0 || flash > 0; },

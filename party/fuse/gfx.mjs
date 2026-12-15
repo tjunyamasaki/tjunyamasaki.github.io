@@ -13,11 +13,21 @@ export const WHITE = 3;
 
 const TAU = Math.PI * 2;
 
-function makeCanvas(w, h) {
+// Cached art is drawn once on an offscreen canvas and then frozen into an
+// ImageBitmap: drawing from a live canvas makes the browser snapshot it on
+// every drawImage, which costs far more than the blit itself.
+export function makeCanvas(w, h) {
+  w = Math.max(1, Math.ceil(w));
+  h = Math.max(1, Math.ceil(h));
+  if (typeof OffscreenCanvas !== 'undefined') return new OffscreenCanvas(w, h);
   const c = document.createElement('canvas');
-  c.width = Math.max(1, Math.ceil(w));
-  c.height = Math.max(1, Math.ceil(h));
+  c.width = w;
+  c.height = h;
   return c;
+}
+export function freeze(canvas) {
+  try { if (canvas.transferToImageBitmap) return canvas.transferToImageBitmap(); } catch { /* keep the canvas */ }
+  return canvas;
 }
 
 // ───────────────────────── cached sprites ─────────────────────────
@@ -37,8 +47,8 @@ export function blob(col) {
   grad.addColorStop(1, hexA(PAL[col], 0));
   g.fillStyle = grad;
   g.fillRect(0, 0, size, size);
-  blobs[col] = c;
-  return c;
+  blobs[col] = freeze(c);
+  return blobs[col];
 }
 
 export function hexA(hex, a) {
@@ -92,12 +102,15 @@ export function sigilSprite(sigil, col, r, dpr, dim = false) {
     g.setLineDash([r * 0.22, r * 0.2]);
     g.beginPath(); sigilPath(g, sigil, half, half, r); g.stroke();
   }
-  sprite = { canvas: c, half };
+  sprite = { canvas: freeze(c), half };
   sprites.set(key, sprite);
   return sprite;
 }
 
-export function clearSprites() { sprites.clear(); }
+export function clearSprites() {
+  for (const sprite of sprites.values()) sprite.canvas.close?.();
+  sprites.clear();
+}
 
 // The stage sets the frame's base transform (device scale plus screen shake)
 // here so rotated sprites can be placed without save/restore or getTransform.
@@ -319,7 +332,14 @@ export function drawFx(ctx) {
     const ease = 1 - (1 - f) * (1 - f) * (1 - f);
     ctx.beginPath();
     ctx.arc(wv.x[i], wv.y[i], Math.max(0.5, wv.r[i] * ease), 0, TAU);
-    glow(ctx, wv.col[i], wv.w[i] * (1 - f * 0.6), (1 - f) * (1 - f));
+    // big rings are fill-rate heavy: three passes instead of the full five
+    const a = (1 - f) * (1 - f);
+    const w = wv.w[i] * (1 - f * 0.6);
+    ctx.strokeStyle = PAL[wv.col[i]];
+    ctx.globalAlpha = 0.16 * a; ctx.lineWidth = w * 5; ctx.stroke();
+    ctx.globalAlpha = 0.9 * a; ctx.lineWidth = w * 1.3; ctx.stroke();
+    ctx.strokeStyle = '#fff';
+    ctx.globalAlpha = 0.8 * a; ctx.lineWidth = Math.max(0.8, w * 0.5); ctx.stroke();
   }
   for (const p of pops) {
     if (p.dur <= 0) continue;

@@ -122,6 +122,7 @@ html, body {
 .screen.on { opacity: 1; visibility: visible; pointer-events: auto; animation: tube-on 0.34s cubic-bezier(0.2, 0.9, 0.25, 1); }
 .screen.scroll { overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; }
 .screen.scroll::-webkit-scrollbar { display: none; }
+.boot .screen.on { animation: none; }
 #match.on { pointer-events: none; }
 #match button { pointer-events: auto; }
 @keyframes tube-on {
@@ -187,7 +188,8 @@ html, body {
 }
 
 .stack { display: flex; flex-direction: column; gap: 12px; }
-.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.pair { display: grid; grid-template-columns: 2fr 3fr; gap: 12px; }
+.pair.even { grid-template-columns: 1fr 1fr; }
 
 /* sigils in the DOM */
 .sg { display: block; width: 100%; height: 100%; overflow: visible; filter: drop-shadow(0 0 3px currentColor); }
@@ -205,7 +207,7 @@ html, body {
 }
 .tagline b { display: block; color: var(--y); font-weight: 800; letter-spacing: 0.3em; text-shadow: 0 0 10px rgba(242, 255, 42, 0.5); }
 .foot { margin: auto 0 0; padding-top: 6px; display: flex; flex-direction: column; align-items: center; gap: 2px; }
-.foot p { margin: 0; font-size: 10px; font-weight: 600; letter-spacing: 0.26em; text-transform: uppercase; color: rgba(255, 42, 212, 0.85); }
+.foot p { margin: 0; font-size: 10px; font-weight: 600; letter-spacing: 0.2em; white-space: nowrap; text-transform: uppercase; color: rgba(255, 42, 212, 0.85); }
 .tagline i, .foot i { display: inline-block; width: 5px; height: 5px; margin: 0 5px 1px; background: var(--m); transform: rotate(45deg); box-shadow: 0 0 6px var(--m); }
 .ident { display: flex; gap: 14px; align-items: stretch; }
 .sig-pick {
@@ -228,9 +230,9 @@ html, body {
 .sw::before { content: ''; position: absolute; left: 0; right: 0; top: 11px; height: 8px; background: currentColor; opacity: 0.3; clip-path: polygon(4px 0, 100% 0, calc(100% - 4px) 100%, 0 100%); }
 .sw[aria-checked='true']::before { opacity: 1; box-shadow: 0 0 10px currentColor; filter: drop-shadow(0 0 5px currentColor); top: 8px; height: 14px; }
 .joinbox { display: grid; grid-template-columns: 1fr; gap: 0; position: relative; }
-.joinbox .field.code { height: 54px; padding-right: 84px; text-align: left; letter-spacing: 0.24em; border-color: var(--m); background: linear-gradient(to top, rgba(255, 42, 212, 0.16), rgba(255, 42, 212, 0.02)); box-shadow: 0 6px 12px -8px var(--m); }
+.joinbox .field.code { height: 54px; padding: 0 76px 0 10px; text-align: left; font-size: 17px; letter-spacing: 0.14em; border-color: var(--m); background: linear-gradient(to top, rgba(255, 42, 212, 0.16), rgba(255, 42, 212, 0.02)); box-shadow: 0 6px 12px -8px var(--m); }
 .joinbox .field.code::placeholder { color: rgba(255, 42, 212, 0.5); }
-.joinbox .btn { position: absolute; right: 0; top: 0; width: 78px; min-height: 54px; padding: 0; font-size: 14px; letter-spacing: 0.12em; }
+.joinbox .btn { position: absolute; right: 0; top: 0; width: 70px; min-height: 54px; padding: 0; font-size: 14px; letter-spacing: 0.1em; }
 .invited { margin: 0; text-align: center; font-size: 13px; font-weight: 600; letter-spacing: 0.16em; text-transform: uppercase; }
 .invited b { color: var(--y); font-size: 18px; letter-spacing: 0.24em; text-shadow: 0 0 10px rgba(242, 255, 42, 0.6); }
 .err {
@@ -259,8 +261,10 @@ html, body {
 .roster .ava { flex: 0 0 28px; height: 28px; }
 .roster .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: #fff; }
 .roster .tg { flex: none; font-size: 8.5px; font-weight: 800; letter-spacing: 0.16em; padding: 2px 4px; border: 1px solid currentColor; }
-.roster li.off { opacity: 0.45; }
-.roster li.off .tg { animation: blink 0.9s steps(2) infinite; }
+.roster .kick { flex: none; width: 34px; height: 42px; margin-right: -8px; padding: 0; border: 0; background: none; cursor: pointer; font: 700 22px/1 var(--font); color: var(--m); touch-action: manipulation; }
+.roster .kick:active { color: #fff; }
+.roster li.off .nm, .roster li.off .ava { opacity: 0.45; }
+.roster li.off .tg { color: var(--m); animation: blink 0.9s steps(2) infinite; }
 .roster li.empty { color: rgba(32, 243, 255, 0.3); border-left-style: dashed; background: none; }
 .roster li.empty .nm { color: rgba(32, 243, 255, 0.35); font-size: 11px; letter-spacing: 0.2em; }
 .ctl { display: flex; flex-direction: column; gap: 8px; margin-top: 4px; }
@@ -312,13 +316,20 @@ html, body {
 @keyframes throb { to { transform: scale(1.07); } }
 .heckle { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; width: 100%; max-width: 400px; }
 .hk {
-  height: 46px; padding: 0; border: 0; cursor: pointer; background: rgba(32, 243, 255, 0.08); box-shadow: inset 0 0 0 1.5px var(--c);
-  font-family: var(--font); font-size: 13px; font-weight: 800; letter-spacing: 0.1em; color: var(--c); touch-action: manipulation;
-  clip-path: polygon(7px 0, 100% 0, 100% calc(100% - 7px), calc(100% - 7px) 100%, 0 100%, 0 7px);
+  --k: var(--c);
+  position: relative; height: 46px; padding: 0; border: 0; cursor: pointer; background: none; z-index: 0;
+  font-family: var(--font); font-size: 13px; font-weight: 800; letter-spacing: 0.1em; color: var(--k); touch-action: manipulation;
+  filter: drop-shadow(0 0 5px color-mix(in srgb, var(--k) 60%, transparent));
 }
-.hk:active { background: var(--c); color: #000; transform: scale(0.94); }
-.hk.quake { color: var(--m); box-shadow: inset 0 0 0 1.5px var(--m); background: rgba(255, 42, 212, 0.1); }
-.hk.quake:active { background: var(--m); }
+.hk::before {
+  content: ''; position: absolute; inset: 0; background: var(--k); z-index: -1;
+  clip-path: polygon(evenodd,
+    8px 0, 100% 0, 100% calc(100% - 8px), calc(100% - 8px) 100%, 0 100%, 0 8px, 8px 0,
+    8.6px 1.5px, 1.5px 8.6px, 1.5px calc(100% - 1.5px), calc(100% - 8.6px) calc(100% - 1.5px), calc(100% - 1.5px) calc(100% - 8.6px), calc(100% - 1.5px) 1.5px, 8.6px 1.5px);
+}
+.hk:active { color: #000; transform: scale(0.94); }
+.hk:active::before { clip-path: polygon(8px 0, 100% 0, 100% calc(100% - 8px), calc(100% - 8px) 100%, 0 100%, 0 8px); }
+.hk.quake { --k: var(--m); }
 .hk.cool { opacity: 0.35; pointer-events: none; }
 
 .tally { position: absolute; left: 0; right: 0; top: 0; height: var(--prompt-top, 80%); display: grid; place-items: center; padding: 84px 22px 0; pointer-events: none; }
@@ -379,10 +390,45 @@ html, body {
 .net { position: absolute; left: 0; right: 0; top: calc(54px + var(--safe-t)); z-index: 45; display: grid; place-items: center; pointer-events: none; }
 .net span { padding: 8px 16px; background: #000; box-shadow: inset 0 0 0 1.5px var(--m), 0 0 18px rgba(255, 42, 212, 0.5); font-size: 13px; font-weight: 800; letter-spacing: 0.3em; text-transform: uppercase; color: var(--m); animation: blink 0.8s steps(2) infinite; }
 
-@media (max-height: 600px) {
-  .roomcode { font-size: 44px; }
-  .res-title h2 { font-size: 30px; }
+/* short phones: the lobby tightens so the start button stays on screen */
+@media (max-height: 720px) {
+  .lobby-body { gap: 7px; padding-top: calc(46px + var(--safe-t)); }
+  .codeblock { flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 12px; }
+  .codeblock .lbl { flex: 0 0 100%; }
+  .roomcode { font-size: 46px; margin-bottom: 2px; }
+  .roster li { height: 38px; }
+  .roster .kick { height: 38px; }
+  .ctl { gap: 4px; padding: 8px 14px; }
+  .lbl.row { margin-top: 2px; }
+  .res-title h2 { font-size: 32px; }
+  .rank li { height: 36px; }
 }
+
+@media (max-height: 600px) {
+  .lobby-body { gap: 5px; }
+  .roster { gap: 4px 10px; }
+  .roster li, .roster .kick { height: 34px; }
+  .ctl-row { min-height: 40px; }
+  .stepper button, .seg button { height: 38px; }
+  #start { margin-top: 2px; min-height: 50px; }
+}
+
+@media (max-width: 340px) {
+  .seg button { padding: 0 8px; font-size: 12px; letter-spacing: 0.08em; }
+  .lobby-body, .res-body { padding-left: 14px; padding-right: 14px; }
+  .menu-body { padding-left: 16px; padding-right: 16px; }
+}
+
+/* very short frames (a landscape iframe): drop the rule line, shrink the prompt */
+#stage.short .rule { display: none; }
+#stage.short .prompt { font-size: 15px; min-height: 20px; }
+#stage.short .prompt.hot { font-size: 17px; }
+#stage.short .prompt small { display: none; }
+#stage.short .heckle { gap: 4px; }
+#stage.short .hk { height: 40px; }
+#stage.short .tally { padding-top: 50px; }
+#stage.short .tally-list li { height: 22px; }
+#stage.short .tally-head { margin-bottom: 4px; font-size: 14px; }
 
 @media (prefers-reduced-motion: reduce) {
   .screen.on, .tally-card, .sheet-card { animation: fade 0.2s; }

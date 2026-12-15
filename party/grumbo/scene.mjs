@@ -44,7 +44,6 @@ export function createScene(root, { sfx = () => {} } = {}) {
   back.style.cssText = `left:50%;bottom:0;width:${U(700)};height:${U(900)};margin-left:${U(-350)}`;
   back.firstChild.setAttribute('preserveAspectRatio', 'xMidYMax slice');
   box('cave-glow', root);
-  const dawn = box('dawn-light', root);
   const archFar = piece(art.caveArch(0), { cls: 'arch', shadow: true, parent: root });
   const floor = piece(art.caveFloor(), { cls: 'floor', shadow: true, parent: root });
   const world = box('world', root);
@@ -52,15 +51,19 @@ export function createScene(root, { sfx = () => {} } = {}) {
   for (const el of [archFar, archNear]) el.style.cssText = `left:50%;bottom:0;width:${U(700)};height:${U(900)};margin-left:${U(-350)}`;
   floor.style.cssText = `left:50%;bottom:0;width:max(100%, ${U(430)});height:${U(126)};transform:translateX(-50%)`;
   floor.firstChild.setAttribute('preserveAspectRatio', 'none');
+  box('dawn-light', root);
+  const lip = piece(art.caveLip(), { cls: 'lip', shadow: true, parent: root });
+  lip.style.cssText = `left:50%;bottom:0;width:max(100%, ${U(430)});height:${U(82)};transform:translateX(-50%)`;
+  lip.firstChild.setAttribute('preserveAspectRatio', 'none');
   const front = box('world world-front', root); // thieves and effects, in front of the cave mouth
   const flash = box('flash', root);
 
   // ── the world: back to front ──
-  piece(art.notice(), { x: 276, y: 96, w: 84, cls: 'notice', shadow: true, parent: world });
+  piece(art.notice(), { x: 240, y: 98, w: 76, cls: 'notice', shadow: true, parent: world });
   const lightPool = box('light-pool', world);
   const popup = box('popup', world);
   const pBurst = piece(art.burst(), { x: -25, y: -30, w: 440, cls: 'p-burst', parent: popup });
-  const G = { x: 42, y: 148 };
+  const G = { x: 42, y: 136 };
   const grumbo = box('grumbo m0', world, `left:${U(G.x)};top:${U(G.y)};width:${U(310)};height:${U(240)}`);
   const gBody = piece(art.grumboBody(), { x: 0, y: 0, cls: 'g-body', shadow: true, parent: grumbo });
   const pTorso = piece(art.grumboTorso(), { x: 55, y: 96, w: 280, cls: 'p-torso', shadow: true, parent: popup });
@@ -72,7 +75,9 @@ export function createScene(root, { sfx = () => {} } = {}) {
   piece(art.grumboHead('awake'), { x: 0, y: 0, w: 234, cls: 'p-face', shadow: true, parent: pHead });
   piece(art.grumboCap(), { x: 62, y: -58, w: 150, cls: 'p-cap', shadow: true, parent: pHead });
 
-  const hoard = piece(art.hoard(), { x: 15, y: 296, w: 360, cls: 'hoard', shadow: true, parent: world });
+  const hoard = piece(art.hoard(), { x: 15, y: 286, w: 360, cls: 'hoard', shadow: true, parent: world });
+  hoard.style.height = U(152);
+  hoard.firstChild.setAttribute('preserveAspectRatio', 'none');
   // Parts of the sleeper that lie in front of the hoard.
   const gFront = box('grumbo g-front m0', world, `left:${U(G.x)};top:${U(G.y)};width:${U(310)};height:${U(240)}`);
   const gSlipper = piece(art.grumboSlipper(), { x: 258, y: 168, w: 66, cls: 'g-slipper', shadow: true, parent: gFront });
@@ -88,12 +93,13 @@ export function createScene(root, { sfx = () => {} } = {}) {
   gEye.innerHTML = ['white', 'iris', 'lid'].map((part) => `<svg class="g-${part}" viewBox="0 0 48 30">${eyeArt[part]}</svg>`).join('');
   const gCap = piece(art.grumboCap(), { x: 48, y: -50, w: 122, cls: 'g-cap', shadow: true, parent: gHead });
   const gPawL = piece(art.grumboPaw(), { x: -6, y: 202, w: 74, cls: 'g-paw g-paw-l', shadow: true, parent: gFront });
-  const gBubble = piece(art.bubble(), { x: 30, y: 112, w: 44, cls: 'g-bubble', parent: gFront });
+  const gBubble = piece(art.bubble(), { x: 30, y: 140, w: 38, cls: 'g-bubble', parent: gFront });
   const zs = box('g-zs', gFront, `left:${U(150)};top:${U(20)}`);
   zs.innerHTML = '<b>z</b><b>Z</b><b>Z</b>';
   const roar = box('roar', world, `left:${U(26)};top:${U(236)};width:${U(338)}`);
   roar.innerHTML = `${art.svg(art.roarBalloon())}<span></span>`;
   box('light-wash', world);
+  box('dawn-beam', world);
 
   // candles stand on the floor, in front of everything but the thieves
   const candles = [];
@@ -281,8 +287,8 @@ export function createScene(root, { sfx = () => {} } = {}) {
   function setHold(on) { root.classList.toggle('hold', on); }
   function setDawn(on) { root.classList.toggle('dawn', on); }
 
-  const hoardPoint = (t, n = 1) => ({ x: 195 + (t.x - 195) * 0.5, y: 392 - n * 9 });
-  const GRUMBO_PAW = { x: 195, y: 150 };
+  const hoardPoint = (t, n = 1) => ({ x: 195 + (t.x - 195) * 0.5, y: 384 - n * 9 });
+  const GRUMBO_PAW = { x: 195, y: 140 };
 
   // ── the reveal, step by step ──
   function stepHush(step) {

@@ -236,7 +236,7 @@ async function hostRoom() {
 
 async function joinRoom(code, { quiet = false } = {}) {
   if (busy) return;
-  audio.unlock();
+  if (!quiet) audio.unlock();   // a reload has no tap behind it: the first touch unlocks sound instead
   const wanted = String(code || '').trim().toUpperCase();
   setBusy(true, quiet ? `Finding your seat in ${wanted}…` : `Knocking on ${wanted || 'the door'}…`);
   try {
@@ -575,7 +575,7 @@ function tallyHtml() {
   }).join('');
   const nextRound = script.round + 2;
   const next = nextRound === script.rounds ? 'Next: the last round. Dawn is coming.' : `Next: round ${nextRound} of ${script.rounds}.`;
-  return `<div class="spot">${art.svg(art.grumboHead(script.woke ? 'awake' : 'sleep'))}</div><p class="chapter">Round ${script.round + 1} of ${script.rounds}</p><h2 class="${script.woke ? 'woke' : ''}">${script.woke ? 'He woke up!' : 'He slept through it'}</h2><ol class="tally">${items}</ol><p class="hint">${next}</p>`;
+  return `<div class="spot">${art.svg(art.grumboPortrait(script.woke ? 'awake' : 'sleep'))}</div><p class="chapter">Round ${script.round + 1} of ${script.rounds}</p><h2 class="${script.woke ? 'woke' : ''}">${script.woke ? 'He woke up!' : 'He slept through it'}</h2><ol class="tally">${items}</ol><p class="hint">${next}</p>`;
 }
 
 function showStep(step, instant) {
@@ -671,11 +671,12 @@ function renderResults() {
     : iWon ? 'You got away with it!' : `${names[0]} got away with it`;
   const taken = rows.reduce((sum, r) => sum + r.stat.lost, 0);
   const wakes = snap.results.wakes;
-  $('res-sub').textContent = wakes === 0 ? 'Grumbo never woke. He will be furious in the morning.' : `Grumbo woke ${wakes === 1 ? 'once' : `${NUMBER[wakes] || wakes} times`} and took back ${taken} treat${taken === 1 ? '' : 's'}.`;
+  $('res-sub').textContent = wakes === 0 ? 'Grumbo never woke. He will be furious in the morning.' : `Grumbo woke ${wakes === 1 ? 'once' : wakes === 2 ? 'twice' : `${NUMBER[wakes] || wakes} times`} and ${taken === 0 ? 'found every sack empty' : `took back ${taken} treat${taken === 1 ? '' : 's'}`}.`;
   const quip = (r) => (r.stat.caught === 0 ? 'never caught' : `lost ${r.stat.lost} to Grumbo`);
   const top = rows.slice(0, 3);
   $('podium').innerHTML = top.map((r, i) => `<div class="step p${i + 1}"><div class="who">${r.rank === 1 ? art.svg(art.crown(), 'crown') : ''}${bust(r.look)}</div><div class="block"><b>${r.bank}</b><span class="nm">${esc(r.name)}</span><small>${quip(r)}</small></div></div>`).join('');
   $('res-list').innerHTML = rows.slice(3).map((r) => `<li class="${r.id === room.selfId ? 'me' : ''}"><span class="rk">${r.rank}</span><span class="bust">${bust(r.look)}</span><span class="nm">${esc(r.name)}</span><span class="sk">${quip(r)}</span><span class="bk">${r.bank}</span></li>`).join('');
+  document.querySelector('.res-grumbo').innerHTML = art.svg(art.grumboPortrait('sleep'));
   $('btn-again').hidden = !room.isHost;
   $('res-wait').hidden = room.isHost;
   $('results').dataset.key = String(snap.serial);

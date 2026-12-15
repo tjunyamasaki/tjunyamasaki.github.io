@@ -121,6 +121,7 @@ export function toast(env) {
       } else if (popped) knockOval(R, fx, fy + tw * 0.13, tw * 0.035, tw * 0.045);
       else seg(R, 'paper', 4, fx - tw * 0.04, fy + tw * 0.12, fx + tw * 0.04, fy + tw * 0.12);
     },
+    stampY: 0.2,
     down(x, y, t) { grab(t); },
     key(code, isDown, t) { if (isDown && (code === 'Space' || code === 'Enter')) grab(t); },
     end() { if (!result) { result = { none: true }; env.stamp('ASLEEP?', 'bad'); } },
@@ -400,7 +401,7 @@ export function count(env) {
   return {
     frame(t) {
       const W = box.w;
-      const s = Math.min(1.1, W / 390, box.h / 560);
+      const s = Math.min(1.35, (W / 390) * 1.3, box.h / 430);
       if (t < C.showMs) {
         for (let lane = 0; lane < 5; lane++) rect(R, 'blue', box.x - 10, box.y + box.h * (0.2 + lane * 0.17) + 18 * s, W + 20, 9, 4, 1);
         for (let i = 0; i < p.events.length; i++) {
@@ -428,7 +429,7 @@ export function count(env) {
       const cx = box.x + W / 2;
       const cy = box.y + box.h * 0.27;
       burst(R, 'yellow', cx, cy, W * 0.36 * k, W * 0.27 * k, 12, t * 0.0002);
-      frog(cx, cy + 10, 2.3 * s * k, 1 + Math.sin(t / 200) * 0.04, Math.sin(t / 400));
+      frog(cx, cy + 10, 1.9 * s * k, 1 + Math.sin(t / 200) * 0.04, Math.sin(t / 400));
     },
     key(code, isDown, t) {
       if (!isDown) return;

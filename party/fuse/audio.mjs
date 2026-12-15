@@ -3,6 +3,7 @@
 // on/off choice is remembered.
 
 const KEY = 'fuse-sound';
+const LEVEL = 0.72; // leaves headroom for the detonation after the compressor
 
 export function createAudio() {
   let ctx = null;
@@ -16,6 +17,7 @@ export function createAudio() {
   let hissFilter = null;
   let nextTick = 0;
   let fuseHeat = -1;
+  let fuseStep = -1;
 
   function ensure() {
     if (ctx) return ctx;
@@ -26,7 +28,7 @@ export function createAudio() {
       const comp = ctx.createDynamicsCompressor();
       comp.threshold.value = -14; comp.knee.value = 10; comp.ratio.value = 8; comp.attack.value = 0.003; comp.release.value = 0.18;
       master = ctx.createGain();
-      master.gain.value = on ? 0.9 : 0;
+      master.gain.value = on ? LEVEL : 0;
       master.connect(comp).connect(ctx.destination);
       const len = ctx.sampleRate * 1.5;
       noise = ctx.createBuffer(1, len, ctx.sampleRate);
@@ -53,7 +55,7 @@ export function createAudio() {
   function setOn(value) {
     on = Boolean(value);
     try { localStorage.setItem(KEY, on ? '1' : '0'); } catch { /* ignore */ }
-    if (master) master.gain.setTargetAtTime(on ? 0.9 : 0, ctx.currentTime, 0.02);
+    if (master) master.gain.setTargetAtTime(on ? LEVEL : 0, ctx.currentTime, 0.02);
   }
 
   const ready = () => on && ctx && ctx.state === 'running';
@@ -136,12 +138,18 @@ export function createAudio() {
     if (!ready() || heat < 0) {
       if (fuseHeat >= 0) hissGain.gain.setTargetAtTime(0, t, 0.05);
       fuseHeat = -1;
+      fuseStep = -1;
       return;
     }
     if (fuseHeat < 0) nextTick = t + 0.05;
     fuseHeat = heat;
-    hissGain.gain.setTargetAtTime(0.035 + heat * 0.11 + (urgent ? 0.03 : 0), t, 0.08);
-    hissFilter.frequency.setTargetAtTime(1500 + heat * heat * 6500, t, 0.1);
+    // retarget only when it has audibly changed, not sixty times a second
+    const step = Math.round(heat * 40) * 2 + (urgent ? 1 : 0);
+    if (step !== fuseStep) {
+      fuseStep = step;
+      hissGain.gain.setTargetAtTime(0.035 + heat * 0.11 + (urgent ? 0.03 : 0), t, 0.08);
+      hissFilter.frequency.setTargetAtTime(1500 + heat * heat * 6500, t, 0.1);
+    }
     if (t >= nextTick) {
       const period = 0.46 - 0.385 * Math.pow(heat, 0.8);
       nextTick = Math.max(t, nextTick + period * (0.9 + Math.random() * 0.2));

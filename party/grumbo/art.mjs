@@ -72,6 +72,26 @@ export function grumboHead(mode = 'sleep') {
 }
 
 /**
+ * Head, ears and nightcap as one still picture, for the pages between rounds
+ * and the last page of the book. Same placements as the live scene.
+ */
+export function grumboPortrait(mode = 'sleep') {
+  const awake = mode === 'awake';
+  const head = grumboHead(mode);
+  const ear = grumboEar();
+  const cap = grumboCap();
+  const k = 220 / (awake ? 234 : 184);
+  const at = awake ? { earL: 4, earR: 172, earY: 2, earW: 58, capX: 62, capY: -58, capW: 150 } : { earL: 4, earR: 134, earY: -4, earW: 46, capX: 48, capY: -50, capW: 122 };
+  const nest = (a, x, y, w) => `<svg x="${(x * k).toFixed(1)}" y="${(y * k).toFixed(1)}" width="${(w * k).toFixed(1)}" height="${(w * k * a.h / a.w).toFixed(1)}" viewBox="0 0 ${a.w} ${a.h}" overflow="visible">${a.svg}</svg>`;
+  let s = nest(ear, at.earL, at.earY, at.earW);
+  s += `<g transform="translate(${((at.earR * 2 + at.earW) * k).toFixed(1)} 0) scale(-1 1)">${nest(ear, at.earR, at.earY, at.earW)}</g>`;
+  s += head.svg;
+  s += nest(cap, at.capX, at.capY, at.capW);
+  const top = Math.ceil(-at.capY * k) + 4;
+  return { w: head.w, h: head.h + top, svg: `<g transform="translate(0 ${top})">${s}</g>` };
+}
+
+/**
  * The eye that cracks open when he is nearly awake: three small sheets (white,
  * iris, lid) so the iris can dart about without repainting his face. 48 x 30,
  * drawn in the head's own coordinates around (138, 75).
@@ -363,8 +383,13 @@ export function caveArch(layer = 0) {
 export function caveFloor() {
   let s = sheet(cut(spline([[-10, 160], [-10, 30], [50, 16], [130, 24], [215, 14], [300, 24], [380, 16], [440, 30], [440, 160]], 4), 381, 1.4), '#54305a', { tex: true, edge: 0.14 });
   s += sheet(cut(spline([[-10, 160], [-10, 78], [70, 62], [215, 72], [360, 62], [440, 78], [440, 160]], 4), 382, 1.2), '#3a2146', { tex: true, edge: 0.08 });
-  s += sheet(cut(spline([[-10, 160], [-10, 122], [100, 112], [215, 120], [330, 112], [440, 122], [440, 160]], 4), 383, 1.2), '#2a1634', { tex: true });
   return { w: 430, h: 150, svg: s };
+}
+
+/** The dark lip of rock at the very front, where the thieves stand. 430 x 70. */
+export function caveLip() {
+  const s = sheet(cut(spline([[-10, 80], [-10, 16], [60, 6], [140, 12], [215, 5], [290, 12], [370, 6], [440, 16], [440, 80]], 4), 383, 1.2), '#27142f', { tex: true, edge: 0.1 });
+  return { w: 430, h: 70, svg: s };
 }
 
 /** A fat candle on a saucer, 44 x 78 (the flame is separate). */
@@ -470,12 +495,6 @@ export function thief(k = 0) {
   s += `<g class="t-eyes"><ellipse cx="${22 - eyeDX}" cy="${eyeY}" rx="2.3" ry="2.7" fill="#fff8e2"/><ellipse cx="${22 + eyeDX}" cy="${eyeY}" rx="2.3" ry="2.7" fill="#fff8e2"/>`
     + `<circle class="t-pupil" cx="${22 - eyeDX + 0.4}" cy="${eyeY + 0.3}" r="1.1" fill="${INK.ink}"/><circle class="t-pupil" cx="${22 + eyeDX + 0.4}" cy="${eyeY + 0.3}" r="1.1" fill="${INK.ink}"/></g>`;
   return { w: 44, h: 64, svg: s };
-}
-
-/** Just the head and shoulders, for chips and lists: same art, cropped. */
-export function thiefBust(k = 0) {
-  const full = thief(k);
-  return { w: 44, h: 50, svg: full.svg };
 }
 
 /** A burlap sack, 44 x 44. level 0 limp and empty .. 3 bursting. */

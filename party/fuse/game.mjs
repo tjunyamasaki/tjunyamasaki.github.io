@@ -195,8 +195,11 @@ export function createGame({ players, broadcast, sendTo = () => {}, now = () => 
   }
 
   function startMatch() {
-    while (roster().length < MIN_SEATS && addOneBot()) { /* fill */ }
-    const list = roster().slice(0, MAX_SEATS);
+    // Only people who are actually here get a seat; a lost connection sits
+    // this match out and is back in the next lobby.
+    const here = () => roster().filter((p) => p.bot || p.connected !== false);
+    while (here().length < MIN_SEATS && addOneBot()) { /* fill */ }
+    const list = here().slice(0, MAX_SEATS);
     if (list.length < 2) return;
     const sigils = assignSigils(list);
     S.seats = list.map((p) => p.id);
@@ -385,6 +388,12 @@ export function createGame({ players, broadcast, sendTo = () => {}, now = () => 
           if (bots.length) removeBot(bots.at(-1).id);
         }
         break;
+      case 'kick': {
+        if (!sender.host || S.ph !== 'lobby' || typeof msg.id !== 'string') break;
+        const target = roster().find((p) => p.id === msg.id);
+        if (target && !target.host) removeBot(target.id);
+        break;
+      }
       case 'crack': {
         if (S.ph !== 'play') break;
         const c = S.ch.find((x) => x.id === msg.c);

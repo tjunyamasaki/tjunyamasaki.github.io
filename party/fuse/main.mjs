@@ -87,8 +87,8 @@ function loop(tp) {
   paintHeat();
   if (wantsFrames()) raf = requestAnimationFrame(loop);
 }
-function kick() { if (!raf && visible()) raf = requestAnimationFrame(loop); }
-document.addEventListener('visibilitychange', () => { if (visible()) kick(); else { cancelAnimationFrame(raf); raf = 0; audio.fuse(-1); } });
+function wake() { if (!raf && visible()) raf = requestAnimationFrame(loop); }
+document.addEventListener('visibilitychange', () => { if (visible()) wake(); else { cancelAnimationFrame(raf); raf = 0; audio.fuse(-1); } });
 
 let heatShown = -1;
 function paintHeat() {
@@ -100,19 +100,26 @@ function paintHeat() {
   $('heat').style.opacity = (q / 16 * 0.85).toFixed(2);
 }
 
+// env() only resolves inside a real property, so measure the notch through one.
+const safeProbe = el('div');
+safeProbe.style.cssText = 'position:absolute;visibility:hidden;pointer-events:none;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)';
+stageEl.append(safeProbe);
+
 function fit() {
   const w = stageEl.clientWidth;
   const h = stageEl.clientHeight;
   if (!w || !h) return;
-  const style = getComputedStyle(document.documentElement);
-  const safeT = parseFloat(style.getPropertyValue('--safe-t')) || 0;
-  const safeB = parseFloat(style.getPropertyValue('--safe-b')) || 0;
+  const safe = getComputedStyle(safeProbe);
+  const safeT = parseFloat(safe.paddingTop) || 0;
+  const safeB = parseFloat(safe.paddingBottom) || 0;
   const dpr = Math.min(2, Math.max(1, window.devicePixelRatio || 1));
-  stage.resize(w, h, dpr, 84 + safeT, 104 + safeB);
+  const short = h < 540;
+  stageEl.classList.toggle('short', short);
+  stage.resize(w, h, dpr, (short ? 52 : 84) + safeT, (short ? 62 : 104) + safeB, safeT);
   stageEl.style.setProperty('--logo-h', `${Math.round(stage.menuTop)}px`);
   stageEl.style.setProperty('--res-top', `${Math.round(stage.resultsTop)}px`);
   stageEl.style.setProperty('--prompt-top', `${Math.round(stage.promptY)}px`);
-  kick();
+  wake();
 }
 try { new ResizeObserver(fit).observe(stageEl); } catch { window.addEventListener('resize', fit); }
 fit();
@@ -120,7 +127,7 @@ fit();
 // ───────────────────────── screens ─────────────────────────
 
 function show(next) {
-  if (screen !== next) audio.play(next === 'menu' ? 'back' : 'ui');
+  if (screen !== next) { audio.play(next === 'menu' ? 'back' : 'ui'); stageEl.classList.remove('boot'); }
   screen = next;
   for (const id of ['menu', 'lobby', 'match', 'results']) $(id).classList.toggle('on', id === next);
   stage.setMode(next);
@@ -128,7 +135,7 @@ function show(next) {
   $('tally').hidden = true;
   if (next !== 'match') { $('heckle').hidden = true; $('prompt').textContent = ''; $('rule').textContent = ''; }
   paintBar();
-  kick();
+  wake();
 }
 
 function paintBar() {
@@ -276,7 +283,7 @@ function applyView(s, events) {
   else if (next === 'results') { if (prev?.ph !== 'results') paintResults(); }
   else paintMatch(prev, events);
   paintBar();
-  kick();
+  wake();
 }
 
 function paintLobby() {
@@ -295,6 +302,13 @@ function paintLobby() {
     li.append(sigilNode(sig[p.id]), el('span', 'nm', p.name));
     const tag = !p.connected ? 'LOST' : p.id === room.selfId ? 'YOU' : p.host ? 'HOST' : p.bot ? 'BOT' : '';
     if (tag) li.append(el('span', 'tg', tag));
+    if (room.isHost && !p.host && !p.bot) {
+      const kick = el('button', 'kick', '×');
+      kick.type = 'button';
+      kick.setAttribute('aria-label', `Remove ${p.name}`);
+      kick.addEventListener('click', () => { audio.play('back'); room.send({ type: 'kick', id: p.id }); });
+      li.append(kick);
+    }
     return li;
   }));
   for (let i = players.length; i < Math.min(MAX_SEATS, Math.max(4, players.length + (players.length % 2))); i++) {
@@ -321,7 +335,7 @@ function paintLobby() {
 function paintMatch(prev, events) {
   $('rule').textContent = MODS[view.mod]?.line || '';
   const me = view.pl[room.selfId];
-  const out = !me || Boolean(me.out);
+  const out = Boolean(me && me.out);
   $('heckle').hidden = !(out && view.ph !== 'tally');
   const tally = $('tally');
   if (view.ph === 'tally') {
@@ -398,7 +412,7 @@ function setPrompt(kind, a, b) {
   else if (kind === 'boom') {
     const last = a;
     if (last) { text = last.v === room.selfId ? (last.out ? 'You are out!' : 'You got blasted') : `${nameOf(last.v)} ${last.out ? 'is out!' : 'got blasted'}`; cls = 'bad'; }
-  } else if (kind === 'heckle') { text = 'You are out. Heckle them'; cls = 'soft'; }
+  } else if (kind === 'heckle') { text = view?.pl[room.selfId] ? 'You are out. Heckle them' : 'Watching. You are in next match'; cls = 'soft'; }
   else if (kind === 'flick') { text = 'Flick it!'; cls = 'hot'; sub = 'drag toward a player, or tap one'; }
   else if (kind === 'wait') { text = 'Next lock'; }
   else if (kind === 'lock') { text = LOCK_HINT[a] || 'Crack it'; cls = 'pop'; if (b && b.of > 1) sub = `lock ${b.n} of ${b.of}`; }
@@ -529,4 +543,4 @@ if (resume && typeof resume.code === 'string' && (!inviteCode || inviteCode === 
 }
 
 // Handle for the Playwright checks in the README; not used by the game.
-globalThis.__fuse = { room, stage, get view() { return view; }, get frames() { return frames; }, get running() { return raf !== 0; }, get screen() { return screen; } };
+globalThis.__fuse = { room, stage, get game() { return game; }, get view() { return view; }, get frames() { return frames; }, get running() { return raf !== 0; }, get screen() { return screen; } };

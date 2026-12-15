@@ -48,7 +48,11 @@ function fitStage() {
   const w = stage.clientWidth;
   const h = stage.clientHeight;
   if (!w || !h) return;
-  const u = Math.max(0.85, Math.min(1.25, w / 390, h / 780));
+  let wide = false;
+  try { wide = matchMedia('(orientation: landscape) and (max-height: 620px), (min-aspect-ratio: 13/10) and (min-width: 900px)').matches; } catch { /* keep portrait */ }
+  const vw = document.documentElement.clientWidth || w;
+  // wide rooms (a desktop window, a phone on its side) hang the art on the left and the words on the right
+  const u = wide ? Math.max(0.7, Math.min(2.4, h / 480, vw / 760)) : Math.max(0.7, Math.min(1.25, w / 390, h / 780));
   document.documentElement.style.setProperty('--u', u.toFixed(3));
 }
 fitStage();
@@ -834,7 +838,7 @@ function enterFinal() {
 function renderCollection() {
   if (current !== 'final') return;
   const box = $('collection');
-  box.classList.toggle('is-many', wallItems.length > 4);
+  box.classList.toggle('is-many', wallItems.length > 2 && wallItems.length !== 4);
   const nodes = wallItems.map((item, i) => {
     const hung = el('div', 'hung');
     hung.style.animationDelay = `${600 + i * 160}ms`;
@@ -998,7 +1002,9 @@ function boot() {
   });
   addEventListener('keydown', (event) => { if (event.key === 'Escape' && !$('veil').hidden && !busy) closeDialogs(); });
 
-  keepAwake();
+  // Asking for a wake lock where the embedding page forbids it logs an error that cannot be caught.
+  const policy = document.permissionsPolicy || document.featurePolicy;
+  if (!policy?.allowsFeature || policy.allowsFeature('screen-wake-lock')) keepAwake();
   enterMenu('');
 
   // An invite link goes straight to "enter your name and join".

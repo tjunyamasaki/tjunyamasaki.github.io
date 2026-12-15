@@ -30,7 +30,10 @@ const sfx = audio.sfx;
 const room = createRoom({ game: 'quick', maxPlayers: 8 });
 const R = createRiso($('scene'), { reduced });
 const buzz = (pattern) => { if (!reduced) kitBuzz(pattern); };
-keepAwake();
+// In a frame that is not granted the wake lock, asking for it is refused with a console error (the promise rejection
+// is caught by the kit, the browser's own log line is not). Where the browser can tell us, do not ask.
+const wakeAllowed = () => { try { const policy = document.permissionsPolicy || document.featurePolicy; return !policy?.allowsFeature || policy.allowsFeature('screen-wake-lock'); } catch { return true; } };
+if (wakeAllowed()) keepAwake();
 
 let S = null; // latest snapshot from the host: the only thing screens render from
 let game = null; // authoritative rules, host/solo only
@@ -186,7 +189,8 @@ function renderLobby() {
   });
   for (const [id, li] of seatEls) if (!seen.has(id)) { li.remove(); seatEls.delete(id); }
   for (const el of [...roster.querySelectorAll('.empty')]) el.remove();
-  for (let i = players.length; i < Math.min(8, Math.max(4, players.length + 1)); i++) roster.insertAdjacentHTML('beforeend', `<li class="seat empty">${i === players.length ? 'OPEN SEAT' : ''}</li>`);
+  if (players.length < 8) roster.insertAdjacentHTML('beforeend', '<li class="seat empty">OPEN SEAT</li>');
+  roster.style.setProperty('--rows', String(Math.max(2, Math.ceil(Math.min(8, players.length + 1) / 2))));
   const settings = S?.settings || { length: 'classic', bots: 'chill' };
   for (const b of $('set-length').children) b.classList.toggle('on', b.dataset.v === settings.length);
   for (const b of $('set-bots').children) b.classList.toggle('on', b.dataset.v === settings.bots);
@@ -194,6 +198,8 @@ function renderLobby() {
   $('add-bot').disabled = players.length >= 8 || used.size >= BOTS.length;
   $('start').disabled = players.length < 2;
   $('start-note').textContent = players.length < 2 ? 'ADD A BOT OR INVITE SOMEONE TO START' : `${players.length} PLAYERS READY`;
+  const rounds = { short: 5, classic: 7, long: 9 }[settings.length] || 7;
+  $('lobby-wait').innerHTML = `WAITING FOR THE HOST TO HIT START<small>${rounds} ROUNDS${used.size ? ` · ${esc(settings.bots.toUpperCase())} BOTS` : ''}</small>`;
 }
 
 function addBot() {
@@ -288,6 +294,7 @@ function showStamp(text, tone = '') {
   el.textContent = text;
   el.className = '';
   void el.offsetWidth; // restart the stamp animation (event-time only, never per frame)
+  el.style.top = `${Math.round((cur?.view?.stampY ?? 0.31) * 100)}%`; // a scene can keep the stamp off its star's face
   el.className = `on ${tone}${text.length > 10 ? ' long' : ''}`;
   if (!tone) sfx.stamp();
 }
@@ -398,7 +405,7 @@ function frame(now) {
       if (!cur.reported) setRivalsLabel('GO GO GO');
     }
     if (cur.started && !cur.ended) {
-      $('timer').firstElementChild.style.transform = `scaleX(${Math.max(0, 1 - t / duration)})`;
+      timerBar.style.transform = `scaleX(${Math.max(0, 1 - t / duration)})`;
       if (t >= duration) {
         cur.ended = true;
         cur.view.end?.();
@@ -439,6 +446,7 @@ function timeOf(e) {
 const live = () => Boolean(cur && cur.view && cur.started && !cur.ended);
 
 const pad = $('pad');
+const timerBar = $('timer').firstElementChild;
 pad.addEventListener('pointerdown', (e) => {
   audio.unlock();
   e.preventDefault();
@@ -475,6 +483,7 @@ for (const type of ['contextmenu', 'dblclick', 'gesturestart', 'selectstart']) {
 }
 document.addEventListener('touchmove', (e) => { if (!e.target.closest?.('.sheet')) e.preventDefault(); }, { passive: false });
 document.addEventListener('pointerdown', () => audio.unlock(), { passive: true });
+document.addEventListener('keydown', () => audio.unlock(), { passive: true });
 
 // ───────────────────────── results ─────────────────────────
 
@@ -595,9 +604,11 @@ function showPodium(match) {
     const seat = seatOf(row.id) || { name: '?', avatar: null };
     return `<li><span>${row.place}.</span><span class="who-s">${sticker(seat.avatar, { shadow: false })}</span><b>${esc(seat.name)}</b><i>${row.total}</i></li>`;
   }).join('');
-  const won = table[0]?.id === room.selfId;
-  document.querySelector('.pod-title').textContent = won ? 'YOU WIN!' : 'CHAMPION';
-  document.querySelector('.pod-title').dataset.t = won ? 'YOU WIN!' : 'CHAMPION';
+  const tied = table[1]?.place === 1;
+  const title = tied ? 'DEAD HEAT' : table[0]?.id === room.selfId ? 'YOU WIN!' : 'CHAMPION';
+  document.querySelector('.pod-title').classList.toggle('long', title.length > 8);
+  document.querySelector('.pod-title').textContent = title;
+  document.querySelector('.pod-title').dataset.t = title;
   $('pod-wait').textContent = 'WAITING FOR THE HOST TO GO AGAIN';
   show('podium');
   sfx.fanfare();
@@ -651,12 +662,14 @@ async function hostRoom() {
 }
 
 async function joinRoom(code, auto = false) {
-  audio.unlock();
+  if (!auto) audio.unlock(); // (an automatic rejoin is not a user gesture)
   busy(true, auto ? `REJOINING ROOM ${code}...` : `JOINING ROOM ${String(code).toUpperCase()}...`);
   try {
     S = null;
-    await room.join(code, profile());
-    store.set('sessionStorage', REJOIN_KEY, { code: room.code });
+    const who = profile();
+    await room.join(code, who);
+    // Remember the seat's identity for this tab, so a reload comes back as the same player.
+    store.set('sessionStorage', REJOIN_KEY, { code: room.code, name: who.name, f: me.f, c: me.c });
     showError('');
     render();
   } catch (error) {
@@ -799,6 +812,8 @@ const invited = roomCodeFromUrl();
 const rejoin = store.get('sessionStorage', REJOIN_KEY);
 if (rejoin?.code && (!invited || invited === rejoin.code)) {
   $('code').value = rejoin.code;
+  if (typeof rejoin.name === 'string' && rejoin.name) $('name').value = rejoin.name;
+  if (Number.isInteger(rejoin.f) && Number.isInteger(rejoin.c)) { me.f = rejoin.f % FACE_COUNT; me.c = rejoin.c % COLORS.length; drawMe(); }
   joinRoom(rejoin.code, true);
 } else if (invited) {
   $('code').value = invited;

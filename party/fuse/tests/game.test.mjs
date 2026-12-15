@@ -449,3 +449,31 @@ test('results carry the closest call and per-player stats', () => {
   assert.ok(s.best && s.best.ms > 0 && s.pl[s.best.id]);
   assert.ok(s.seats.some((id) => s.pl[id].thr > 0));
 });
+
+test('a player who is disconnected at the start sits the match out', () => {
+  const h = harness({ humans: 3 });
+  h.setConnected('g2', false);
+  start(h);
+  assert.equal(h.s.seats.includes('g2'), false);
+  assert.equal(h.s.seats.length, 3, 'a bot fills the ring back to three');
+  assert.equal(h.roster.filter((p) => p.bot).length, 1);
+  // they cannot act or heckle while not seated
+  h.until(() => h.s.ph === 'play');
+  h.game.intent({ type: 'taunt', g: 0 }, 'g2');
+  h.game.intent({ type: 'throw', c: h.s.ch[0].id, to: 'h' }, 'g2');
+  assert.equal(h.fx('taunt').length, 0);
+});
+
+test('kick: host only, lobby only, never the host', () => {
+  const h = harness({ humans: 3 });
+  h.game.intent({ type: 'kick', id: 'g2' }, 'g1');
+  assert.equal(h.roster.length, 3);
+  h.game.intent({ type: 'kick', id: 'h' }, 'h');
+  h.game.intent({ type: 'kick', id: 7 }, 'h');
+  assert.equal(h.roster.length, 3);
+  h.game.intent({ type: 'kick', id: 'g2' }, 'h');
+  assert.deepEqual(h.roster.map((p) => p.id), ['h', 'g1']);
+  start(h);
+  h.game.intent({ type: 'kick', id: 'g1' }, 'h');
+  assert.equal(h.roster.some((p) => p.id === 'g1'), true, 'not during a match');
+});

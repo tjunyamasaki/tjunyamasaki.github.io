@@ -103,6 +103,6 @@ Covers lock generation and solving, intent validation, fuse secrecy, every
 modifier, explosions and elimination, bots (timing, fumbles, spite), dropped
 and departing players, heckle rate limits, and full simulated matches.
 
-For browser checks, `globalThis.__fuse` exposes `{ room, stage, view, screen,
-frames, running }`. Add `?signal=local` to play multiplayer between tabs of one
+For browser checks, `globalThis.__fuse` exposes `{ room, stage, game, view,
+screen, frames, running }` (`game` is only set on the host). Add `?signal=local` to play multiplayer between tabs of one
 browser without Firebase.

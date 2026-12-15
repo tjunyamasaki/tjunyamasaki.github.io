@@ -25,11 +25,15 @@ export function drawLock(ctx, L, cx, cy, R, t, appear) {
   const base = jam > 0 ? MAGENTA : CYAN;
   const a = Math.min(1, appear);
   const sinceTick = t - L.lastTick;
+  // Decorative motion runs on time since the lock appeared: the room clock is
+  // epoch milliseconds, far too large for the float maths inside arc() and
+  // dash offsets, which would smear the angles.
+  const ta = t - L.t0;
   const flash = sinceTick < 160 ? 1 - sinceTick / 160 : 0;
 
   // cage
   ctx.setLineDash(DASH);
-  ctx.lineDashOffset = -t * 0.02;
+  ctx.lineDashOffset = -ta * 0.02;
   ctx.beginPath();
   ctx.arc(cx, cy, R * (1.02 + (1 - a) * 0.5), 0, TAU);
   glow(ctx, base, 1.3, 0.7 * a, false);
@@ -64,7 +68,7 @@ export function drawLock(ctx, L, cx, cy, R, t, appear) {
       glow(ctx, done ? YELLOW : base, next ? 2.4 : 1.7, a);
       if (next) {
         ctx.beginPath();
-        for (let q = 0; q < 3; q++) { const g = t * 0.006 + (q * TAU) / 3; ctx.moveTo(x + Math.cos(g) * nr * 1.5, y + Math.sin(g) * nr * 1.5); ctx.arc(x, y, nr * 1.5, g, g + 0.7); }
+        for (let q = 0; q < 3; q++) { const g = ((ta * 0.006) % TAU) + (q * TAU) / 3; ctx.moveTo(x + Math.cos(g) * nr * 1.5, y + Math.sin(g) * nr * 1.5); ctx.arc(x, y, nr * 1.5, g, g + 0.7); }
         glow(ctx, WHITE, 1.3, 0.9 * a, false);
       }
       vtext(ctx, String(n + 1), x, y, nr * 0.95, done ? YELLOW : next ? WHITE : base, a);
@@ -76,7 +80,7 @@ export function drawLock(ctx, L, cx, cy, R, t, appear) {
     for (let i = 0; i < pts.length; i++) { if (i === 0) ctx.moveTo(cx + pts[i].x * R, cy + pts[i].y * R); else ctx.lineTo(cx + pts[i].x * R, cy + pts[i].y * R); }
     ctx.strokeStyle = jam > 0 ? '#ff2ad4' : '#20f3ff';
     ctx.globalAlpha = 0.13 * a; ctx.lineWidth = R * 0.34; ctx.stroke();
-    ctx.setLineDash(DASH_FINE); ctx.lineDashOffset = -t * 0.03;
+    ctx.setLineDash(DASH_FINE); ctx.lineDashOffset = -ta * 0.03;
     glow(ctx, base, 1.5, 0.95 * a, false);
     ctx.setLineDash(SOLID);
     // progress
@@ -164,7 +168,7 @@ export function drawLock(ctx, L, cx, cy, R, t, appear) {
     if (!inside) {
       const err = L.dialError();
       const dir = err > 0 ? -1 : 1;
-      ctx.setLineDash(DASH_FINE); ctx.lineDashOffset = -dir * t * 0.04;
+      ctx.setLineDash(DASH_FINE); ctx.lineDashOffset = -dir * ta * 0.04;
       ctx.beginPath();
       if (dir > 0) ctx.arc(cx, cy, R * 0.79, L.angle + 0.3, spec.target - 0.1);
       else ctx.arc(cx, cy, R * 0.79, spec.target + 0.1, L.angle - 0.3);

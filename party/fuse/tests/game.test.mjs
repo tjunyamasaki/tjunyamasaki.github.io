@@ -186,6 +186,10 @@ test('assignSigils keeps choices when free and never duplicates', () => {
   const out = assignSigils(list);
   assert.deepEqual(out.p0, [2, 1]);
   assert.equal(new Set(Object.values(out).map((v) => v.join())).size, 8);
+  assert.equal(new Set(Object.values(out).map((v) => v[0])).size, 8, 'eight seats, eight different shapes');
+  const mixed = assignSigils([{ id: 'b1', bot: true, avatar: { shape: 5, col: 0 } }, { id: 'g1', avatar: { shape: 5, col: 2 } }]);
+  assert.deepEqual(mixed.g1, [5, 2], 'a person keeps their pick ahead of a bot');
+  assert.notEqual(mixed.b1[0], 5);
   const junk = assignSigils([{ id: 'x', avatar: { shape: 'a', col: -4 } }, { id: 'y', avatar: null }]);
   for (const [shape, col] of Object.values(junk)) { assert.ok(shape >= 0 && shape < 8); assert.ok(col >= 0 && col < 3); }
 });
@@ -476,4 +480,22 @@ test('kick: host only, lobby only, never the host', () => {
   start(h);
   h.game.intent({ type: 'kick', id: 'g1' }, 'h');
   assert.equal(h.roster.some((p) => p.id === 'g1'), true, 'not during a match');
+});
+
+test('a full house pushes bots out, never people', () => {
+  const h = harness({ humans: 2 });
+  for (let i = 0; i < 6; i++) h.game.intent({ type: 'bot', op: 'add' }, 'h');
+  assert.equal(h.roster.length, 8);
+  // six more people arrive on top of the bots
+  for (let i = 2; i < 8; i++) {
+    h.roster.push({ id: `g${i}`, name: `P${i}`, avatar: { shape: i, col: 0 }, host: false, bot: false, connected: true });
+    h.game.rosterChanged();
+  }
+  assert.equal(h.roster.length, 8, 'one bot leaves for each arrival');
+  assert.equal(h.roster.filter((p) => p.bot).length, 0);
+  // and if a bot is still on the roster at the start, the seats go to people
+  h.roster.unshift({ id: 'b99', name: 'VOLT', avatar: null, host: false, bot: true, connected: true });
+  h.game.intent({ type: 'start' }, 'h');
+  assert.equal(h.s.seats.length, 8);
+  assert.ok(!h.s.seats.includes('b99'));
 });

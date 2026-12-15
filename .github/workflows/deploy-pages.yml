@@ -2,7 +2,7 @@ name: Deploy GitHub Pages
 
 on:
   push:
-    branches: [master, feat/*]
+    branches: [master, feat/*, claude/dreamy-tesla-r3jqpq]
   workflow_dispatch:
 
 permissions:

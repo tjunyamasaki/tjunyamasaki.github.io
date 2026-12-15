@@ -412,11 +412,12 @@ export function flame() {
 
 /** "QUIET" notice nailed to the wall, 92 x 64. */
 export function notice() {
-  let s = sheet(cut([[4, 8], [88, 4], [90, 54], [6, 60]], 401, 1), INK.paper, { s: 0.4, dy: 3, tex: true });
-  s += `<text x="47" y="30" text-anchor="middle" font-family="Fraunces, Georgia, serif" font-weight="800" font-size="17" fill="${INK.jamDeep}" transform="rotate(-2 47 30)">QUIET!</text>`;
-  s += `<text x="47" y="46" text-anchor="middle" font-family="Fraunces, Georgia, serif" font-style="italic" font-weight="500" font-size="9.5" fill="${INK.ink}" transform="rotate(-2 47 44)">by order of the landlord</text>`;
+  let s = sheet(cut([[4, 8], [88, 4], [90, 63], [6, 69]], 401, 1), INK.paper, { s: 0.4, dy: 3, tex: true });
+  s += `<text x="47" y="31" text-anchor="middle" font-family="Fraunces, Georgia, serif" font-weight="800" font-size="18" fill="${INK.jamDeep}" transform="rotate(-2 47 30)">QUIET!</text>`;
+  const small = `text-anchor="middle" font-family="Fraunces, Georgia, serif" font-style="italic" font-weight="500" font-size="10" fill="${INK.ink}" transform="rotate(-2 47 48)"`;
+  s += `<text x="47" y="45" ${small}>by order of</text><text x="47" y="56" ${small}>the landlord</text>`;
   s += `<circle cx="46" cy="9" r="2.6" fill="${INK.ink}"/>`;
-  return { w: 92, h: 64, svg: s };
+  return { w: 92, h: 73, svg: s };
 }
 
 // ───────────────────────────── thieves ─────────────────────────────

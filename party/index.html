@@ -19,6 +19,7 @@
     color-scheme: light;
   }
   * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
   html, body { height: 100%; margin: 0; }
   body {
     background: var(--field);
@@ -63,6 +64,8 @@
   }
   .shots::-webkit-scrollbar { display: none; }
   .shots img { flex: 0 0 100%; width: 100%; height: 100%; object-fit: cover; object-position: center top; scroll-snap-align: center; display: block; }
+  .shots .blank { flex: 0 0 100%; display: grid; place-items: center; padding: 24px; text-align: center; color: #fff; font: 900 40px/1 var(--display); letter-spacing: -.03em; text-wrap: balance; }
+  .chips li.status { background: var(--ink); color: #fff; }
   .dots { display: flex; gap: 6px; justify-content: center; padding: 10px 0 0; }
   .dots button { width: 22px; height: 22px; padding: 0; border: 0; background: none; cursor: pointer; display: grid; place-items: center; }
   .dots button::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: #c9ccd6; transition: transform .15s, background .15s; }
@@ -104,7 +107,7 @@
 <body>
 <main>
   <header>
-    <p class="kicker">One room code, everyone on their phone</p>
+    <p class="kicker">One code, every phone</p>
     <h1>Party pack</h1>
     <p class="lede">Five quick, silly games for a room full of people. One person hosts, the rest join with a five-letter code. No app, no accounts.</p>
     <p class="note" id="preview-note" hidden>This is a preview: every game is playable here solo against bots. Hosting and joining need the real site, because this frame blocks the peer-to-peer connection.</p>
@@ -121,7 +124,100 @@
   <iframe id="frame" title="Game preview" allow="fullscreen; autoplay"></iframe>
 </div>
 <script type="module">
-  const GAMES = /*GAMES*/[]/*END*/;
+  const GAMES = /*GAMES*/[
+  {
+    "slug": "mochi",
+    "name": "Mochi Bash",
+    "tint": "#a9d8ff",
+    "chip": "#ffe3ee",
+    "pitch": "A 3D sumo brawl for squishy rice cakes. Drag back, let go, and bump everyone else off a table that keeps crumbling.",
+    "chips": [
+      "2 to 8 players",
+      "3D",
+      "Real time"
+    ],
+    "shots": [
+      "./covers/mochi.jpg"
+    ],
+    "shotAlt": [
+      "gameplay"
+    ]
+  },
+  {
+    "slug": "quick",
+    "name": "Quick, Quick!",
+    "tint": "#ff5fa2",
+    "chip": "#fff1a8",
+    "status": "Still being built",
+    "pitch": "A gauntlet of five-second challenges that everyone plays at the same moment. A ranking slams down after each one.",
+    "chips": [
+      "2 to 8 players",
+      "Reflex and nerve",
+      "3 minutes"
+    ],
+    "shots": [
+      "./covers/quick.jpg"
+    ],
+    "shotAlt": [
+      "gameplay"
+    ]
+  },
+  {
+    "slug": "portraits",
+    "name": "Bad Portraits",
+    "tint": "#5a1620",
+    "chip": "#f1e2bd",
+    "status": "Still being built",
+    "pitch": "Paint each other with a silly twist, hang the results in a very serious museum, and vote for the masterpiece.",
+    "chips": [
+      "3 to 8 players",
+      "Drawing",
+      "Voting"
+    ],
+    "shots": [],
+    "shotAlt": [
+      "gameplay"
+    ]
+  },
+  {
+    "slug": "fuse",
+    "name": "Short Fuse",
+    "tint": "#07020f",
+    "chip": "#b8fff4",
+    "status": "Still being built",
+    "pitch": "Hot potato with a hidden fuse. Crack the lock, flick the charge at someone else, and hope it blows on them.",
+    "chips": [
+      "3 to 8 players",
+      "Panic",
+      "Same room"
+    ],
+    "shots": [
+      "./covers/fuse.jpg"
+    ],
+    "shotAlt": [
+      "gameplay"
+    ]
+  },
+  {
+    "slug": "grumbo",
+    "name": "Don't Wake Grumbo",
+    "tint": "#3a2140",
+    "chip": "#f3d9a0",
+    "status": "Still being built",
+    "pitch": "Everyone secretly grabs treats from a sleeping monster at once. Too much noise and the greediest thief loses the lot.",
+    "chips": [
+      "2 to 8 players",
+      "Press your luck",
+      "Bluffing"
+    ],
+    "shots": [
+      "./covers/grumbo.jpg"
+    ],
+    "shotAlt": [
+      "gameplay"
+    ]
+  }
+]/*END*/;
   const EMBED = /*EMBED*/false/*END*/; // preview build: open games in a frame, show every screenshot
 
   const el = (tag, props = {}, ...kids) => {
@@ -135,7 +231,8 @@
     const shots = el('div', { className: 'shots', tabIndex: 0 });
     shots.setAttribute('aria-label', `${game.name} screenshots`);
     shots.style.setProperty('--tint', game.tint);
-    game.shots.forEach((src, i) => shots.append(el('img', { src, alt: `${game.name}: ${game.shotAlt?.[i] ?? 'screenshot'}`, loading: index < 2 && i === 0 ? 'eager' : 'lazy', decoding: 'async' })));
+    if (!game.shots.length) shots.append(el('div', { className: 'blank', textContent: game.name }));
+    game.shots.forEach((src, i) => shots.append(el('img', { src, alt: `${game.name}: ${game.shotAlt?.[i] ?? 'screenshot'}`, loading: i === 0 ? 'eager' : 'lazy', decoding: 'async' })));
     const dots = el('div', { className: 'dots' });
     const go = (i) => shots.scrollTo({ left: i * shots.clientWidth, behavior: 'smooth' });
     game.shots.forEach((_, i) => {
@@ -163,6 +260,7 @@
 
     const chips = el('ul', { className: 'chips' });
     game.chips.forEach((text) => chips.append(el('li', { textContent: text })));
+    if (game.status) chips.append(el('li', { className: 'status', textContent: game.status }));
     chips.style.setProperty('--chip', game.chip);
 
     list.append(el('li', { className: 'game' },

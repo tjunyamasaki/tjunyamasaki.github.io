@@ -59,7 +59,7 @@ export function createScene(root, { sfx = () => {} } = {}) {
   const flash = box('flash', root);
 
   // ── the world: back to front ──
-  piece(art.notice(), { x: 240, y: 98, w: 76, cls: 'notice', shadow: true, parent: world });
+  piece(art.notice(), { x: 242, y: 92, w: 72, cls: 'notice', shadow: true, parent: world });
   const lightPool = box('light-pool', world);
   const popup = box('popup', world);
   const pBurst = piece(art.burst(), { x: -25, y: -30, w: 440, cls: 'p-burst', parent: popup });

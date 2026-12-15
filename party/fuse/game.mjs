@@ -59,18 +59,24 @@ const int = (v, lo, hi, fallback) => (Number.isInteger(v) && v >= lo && v <= hi 
  * (which only has the roster) and the match agree.
  */
 export function assignSigils(list) {
-  const used = new Set();
+  const shapes = new Set();
+  const pairs = new Set();
   const out = {};
-  for (const p of list) {
+  // People keep the sigil they picked ahead of bots; with eight shapes and at
+  // most eight seats nobody has to share one.
+  const ordered = [...list.filter((p) => !p.bot), ...list.filter((p) => p.bot)];
+  for (const p of ordered) {
     let h = 0;
     for (const ch of String(p.id)) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
     let shape = int(p.avatar?.shape, 0, 7, h % 8);
     let col = int(p.avatar?.col, 0, 2, (h >>> 3) % 3);
-    for (let i = 0; i < 24 && used.has(shape * 3 + col); i++) {
+    for (let i = 0; i < 8 && shapes.has(shape); i++) shape = (shape + 1) % 8;
+    for (let i = 0; i < 24 && pairs.has(shape * 3 + col); i++) {
       shape = (shape + 1) % 8;
       if (i % 8 === 7) col = (col + 1) % 3;
     }
-    used.add(shape * 3 + col);
+    shapes.add(shape);
+    pairs.add(shape * 3 + col);
     out[p.id] = [shape, col];
   }
   return out;
@@ -199,7 +205,12 @@ export function createGame({ players, broadcast, sendTo = () => {}, now = () => 
     // this match out and is back in the next lobby.
     const here = () => roster().filter((p) => p.bot || p.connected !== false);
     while (here().length < MIN_SEATS && addOneBot()) { /* fill */ }
-    const list = here().slice(0, MAX_SEATS);
+    // People before bots: the room lets eight people in on top of any bots,
+    // so a full house pushes the bots out rather than a late arrival.
+    const people = here().filter((p) => !p.bot).slice(0, MAX_SEATS);
+    const keep = new Set(people.map((p) => p.id));
+    for (const p of here()) if (p.bot && keep.size < MAX_SEATS) keep.add(p.id);
+    const list = here().filter((p) => keep.has(p.id));
     if (list.length < 2) return;
     const sigils = assignSigils(list);
     S.seats = list.map((p) => p.id);
@@ -532,7 +543,13 @@ export function createGame({ players, broadcast, sendTo = () => {}, now = () => 
 
   /** The roster changed: anyone seated who is no longer in the room is out. */
   function rosterChanged() {
-    if (S.ph === 'lobby' || S.ph === 'results') return;
+    if (S.ph === 'lobby' || S.ph === 'results') {
+      // Someone arrived in a room already padded to eight: drop a bot for them.
+      const all = roster();
+      const spare = all.filter((p) => p.bot);
+      if (S.ph === 'lobby' && all.length > MAX_SEATS && spare.length) removeBot(spare.at(-1).id);
+      return;
+    }
     const present = new Set(roster().map((p) => p.id));
     const t = now();
     const ev = [];

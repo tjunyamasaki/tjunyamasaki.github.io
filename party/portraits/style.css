@@ -616,6 +616,11 @@ ul, ol { list-style: none; }
   .winner__piece { width: min(70cqw, calc(100cqh - 5.4rem)); }
 }
 
+/* very small upright frames: the hero painting keeps its room, the plaque steps aside */
+@media (orientation: portrait) and (max-height: 560px) {
+  #hero-plaque { display: none; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .screen, .seat, .other.is-live, .hung, .plinth, .ledger__row { animation-duration: 1ms !important; }
   .spot, .spot--show.is-swing, .menu__hero .spot, .muse .spot { animation: none !important; }

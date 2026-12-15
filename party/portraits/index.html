@@ -1,0 +1,255 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#3a0b13">
+<title>Bad Portraits</title>
+<meta name="description" content="A party drawing game for 3 to 8 phones. Paint each other badly, hang the results in a very grand gallery, and vote.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='4' fill='%23d6ae52'/%3E%3Crect x='6' y='6' width='20' height='20' fill='%23f4ecd8'/%3E%3Ccircle cx='16' cy='15' r='6' fill='none' stroke='%23221d1a' stroke-width='1.6'/%3E%3Ccircle cx='13.8' cy='14' r='1' fill='%23221d1a'/%3E%3Ccircle cx='18.4' cy='13.4' r='1.4' fill='%23221d1a'/%3E%3Cpath d='M13 17.5q3.5 2.5 6-.4' fill='none' stroke='%23cf3a2b' stroke-width='1.4' stroke-linecap='round'/%3E%3C/svg%3E">
+<link rel="preload" href="fonts/PlayfairDisplay.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="wall" id="wall" data-wall="oxblood">
+  <div class="wall__paper" aria-hidden="true"></div>
+  <div class="wall__light" aria-hidden="true"></div>
+
+  <main class="stage" id="stage" data-screen="menu">
+    <header class="bar">
+      <button class="knob" id="btn-leave" type="button" aria-label="Leave the gallery" hidden></button>
+      <p class="bar__title" id="bar-title"></p>
+      <button class="knob" id="btn-sound" type="button" aria-label="Sound"></button>
+    </header>
+    <p class="net" id="net" role="status" hidden></p>
+
+    <!-- ───────── menu ───────── -->
+    <section class="screen menu" id="s-menu">
+      <div class="menu__title">
+        <p class="kicker">The Grand Salon of</p>
+        <h1 class="wordmark">Bad <em>Portraits</em></h1>
+        <p class="tagline">Regrettable likenesses, painted by friends</p>
+      </div>
+      <div class="menu__hero">
+        <div class="spot" aria-hidden="true"></div>
+        <button class="hero" id="hero" type="button" aria-label="Commission another masterpiece"></button>
+        <p class="plaque plaque--mini" id="hero-plaque"></p>
+      </div>
+      <div class="menu__form">
+        <div class="sitter">
+          <button class="knob knob--sm" id="av-prev" type="button" aria-label="Previous face"></button>
+          <button class="sitter__cameo" id="av-cameo" type="button" aria-label="Change background colour"></button>
+          <button class="knob knob--sm" id="av-next" type="button" aria-label="Next face"></button>
+        </div>
+        <label class="field">
+          <span class="field__label">Sign your work</span>
+          <input id="name" type="text" maxlength="16" autocomplete="off" autocapitalize="words" spellcheck="false" placeholder="Your name" enterkeyhint="done">
+        </label>
+      </div>
+      <p class="menu__invite" id="invite-note" hidden></p>
+      <div class="menu__actions">
+        <button class="btn btn--gold" id="btn-invited" type="button" hidden></button>
+        <button class="btn btn--gold" id="btn-solo" type="button">Play solo</button>
+        <div class="row">
+          <button class="btn" id="btn-host" type="button">Host a room</button>
+          <button class="btn" id="btn-join" type="button">Join</button>
+        </div>
+      </div>
+      <p class="notice" id="menu-error" role="alert" hidden></p>
+      <button class="link" id="btn-how" type="button">How to play</button>
+    </section>
+
+    <!-- ───────── lobby ───────── -->
+    <section class="screen lobby" id="s-lobby" hidden>
+      <p class="kicker">Private view</p>
+      <div class="plaque plaque--code">
+        <span class="plaque__label">Room code</span>
+        <span class="code" id="lobby-code"></span>
+      </div>
+      <button class="btn btn--slim" id="btn-invite" type="button"></button>
+      <h2 class="heading" id="lobby-count"></h2>
+      <ul class="roster" id="roster"></ul>
+      <div class="lobby__host" id="lobby-host">
+        <div class="settings">
+          <div class="setting">
+            <span class="setting__label">Rounds</span>
+            <div class="stepper">
+              <button class="knob knob--sm" id="rounds-less" type="button" aria-label="Fewer rounds"></button>
+              <output id="rounds-val"></output>
+              <button class="knob knob--sm" id="rounds-more" type="button" aria-label="More rounds"></button>
+            </div>
+          </div>
+          <div class="setting">
+            <span class="setting__label">Painting time</span>
+            <div class="seg" id="seg-time" role="group" aria-label="Painting time">
+              <button type="button" data-v="30">30s</button><button type="button" data-v="45">45s</button><button type="button" data-v="60">60s</button>
+            </div>
+          </div>
+        </div>
+        <button class="btn btn--gold" id="btn-start" type="button">Open the exhibition</button>
+      </div>
+      <div class="lobby__guest" id="lobby-guest" hidden>
+        <p class="waiting">Waiting for the curator to open the doors<span class="dots" aria-hidden="true"></span></p>
+        <p class="summary" id="lobby-summary"></p>
+      </div>
+    </section>
+
+    <!-- ───────── intro ───────── -->
+    <section class="screen intro" id="s-intro" hidden>
+      <p class="kicker" id="intro-gallery"></p>
+      <h2 class="title" id="intro-title">Tonight&rsquo;s Muse</h2>
+      <div class="muse">
+        <div class="spot" aria-hidden="true"></div>
+        <div class="muse__cameo" id="intro-cameo"></div>
+        <p class="plaque plaque--name" id="intro-name"></p>
+      </div>
+      <div class="card" id="intro-card">
+        <p class="card__lead" id="intro-lead"></p>
+        <p class="card__prompt" id="intro-prompt"></p>
+      </div>
+      <p class="intro__role" id="intro-role"></p>
+      <p class="count" id="intro-count" aria-live="polite"></p>
+    </section>
+
+    <!-- ───────── paint ───────── -->
+    <section class="screen paint" id="s-paint" hidden>
+      <div class="brief">
+        <div class="brief__cameo" id="paint-cameo"></div>
+        <p class="brief__text"><span class="brief__lead" id="paint-lead"></span><span class="brief__prompt" id="paint-prompt"></span></p>
+        <div class="clock" id="paint-clock" role="timer" aria-label="Seconds left"><svg viewBox="0 0 44 44" aria-hidden="true"><circle class="clock__track" cx="22" cy="22" r="19"/><circle class="clock__arc" cx="22" cy="22" r="19" pathLength="100"/></svg><span></span></div>
+      </div>
+      <div class="easel">
+        <div class="easel__board" id="easel-board">
+          <div class="cloth" aria-hidden="true"></div>
+          <canvas id="cv-base" aria-hidden="true"></canvas>
+          <canvas id="cv-live" aria-label="Your canvas"></canvas>
+          <p class="easel__hint" id="easel-hint">Paint here with your finger</p>
+          <div class="easel__over" id="clear-confirm" hidden>
+            <p>Wipe the whole canvas?</p>
+            <div class="row"><button class="btn btn--slim" id="clear-no" type="button">Keep it</button><button class="btn btn--slim btn--red" id="clear-yes" type="button">Wipe it</button></div>
+          </div>
+          <div class="easel__over easel__over--done" id="paint-done" hidden>
+            <p class="stampline" id="paint-done-title">Handed in</p>
+            <p class="easel__sub" id="paint-done-sub"></p>
+            <ul class="chips" id="paint-chips"></ul>
+          </div>
+          <p class="easel__bell" id="paint-bell" hidden>Brushes down!</p>
+        </div>
+      </div>
+      <div class="pans" id="pans" role="group" aria-label="Colours"></div>
+      <div class="tools">
+        <div class="sizes" id="sizes" role="group" aria-label="Brush size"></div>
+        <button class="tool" id="btn-undo" type="button" aria-label="Undo"></button>
+        <button class="tool" id="btn-clear" type="button" aria-label="Wipe the canvas"></button>
+        <button class="btn btn--gold btn--done" id="btn-done" type="button">Done</button>
+      </div>
+    </section>
+
+    <!-- ───────── exhibition ───────── -->
+    <section class="screen show" id="s-show" hidden>
+      <div class="subject">
+        <div class="subject__cameo" id="show-cameo"></div>
+        <p class="subject__text"><span class="kicker">The exhibition</span><span class="subject__line" id="show-subject"></span></p>
+        <button class="link host-only" id="show-skip" type="button">Skip</button>
+      </div>
+      <div class="show__wall">
+        <div class="spot spot--show" id="show-spot" aria-hidden="true"></div>
+        <div class="show__piece" id="show-piece"></div>
+      </div>
+      <div class="show__label" id="show-label">
+        <p class="plaque plaque--label"><span class="plaque__title" id="show-title"></span><span class="plaque__sub" id="show-sub"></span></p>
+        <p class="review" id="show-review"></p>
+      </div>
+      <div class="pips" id="show-pips" aria-hidden="true"></div>
+    </section>
+
+    <!-- ───────── vote ───────── -->
+    <section class="screen vote" id="s-vote" hidden>
+      <div class="subject">
+        <div class="subject__cameo" id="vote-cameo"></div>
+        <p class="subject__text"><span class="kicker">Cast your vote</span><span class="subject__line" id="vote-subject"></span></p>
+        <div class="clock clock--sm" id="vote-clock" role="timer" aria-label="Seconds left"><svg viewBox="0 0 44 44" aria-hidden="true"><circle class="clock__track" cx="22" cy="22" r="19"/><circle class="clock__arc" cx="22" cy="22" r="19" pathLength="100"/></svg><span></span></div>
+      </div>
+      <div class="vote__feature">
+        <div class="vote__piece" id="vote-piece"></div>
+        <p class="plaque plaque--label"><span class="plaque__title" id="vote-title"></span><span class="plaque__sub" id="vote-sub"></span></p>
+      </div>
+      <div class="thumbs" id="vote-thumbs" role="group" aria-label="The portraits"></div>
+      <button class="btn btn--gold" id="btn-vote" type="button"></button>
+      <p class="hint" id="vote-hint"></p>
+    </section>
+
+    <!-- ───────── reveal ───────── -->
+    <section class="screen reveal" id="s-reveal" hidden>
+      <div class="subject">
+        <div class="subject__cameo" id="reveal-cameo"></div>
+        <p class="subject__text"><span class="kicker">The verdict</span><span class="subject__line" id="reveal-subject"></span></p>
+      </div>
+      <div class="winner" id="reveal-winner"></div>
+      <ul class="others" id="reveal-others"></ul>
+      <button class="link host-only" id="reveal-skip" type="button">Continue</button>
+    </section>
+
+    <!-- ───────── ledger ───────── -->
+    <section class="screen ledgerscreen" id="s-ledger" hidden>
+      <p class="kicker" id="ledger-kicker"></p>
+      <h2 class="title">The Ledger</h2>
+      <ol class="ledger" id="ledger"></ol>
+      <p class="waiting" id="ledger-next"></p>
+      <button class="link host-only" id="ledger-skip" type="button">Continue</button>
+    </section>
+
+    <!-- ───────── final ───────── -->
+    <section class="screen final" id="s-final" hidden>
+      <p class="kicker">The exhibition closes</p>
+      <h2 class="title" id="final-title"></h2>
+      <div class="podium" id="podium"></div>
+      <p class="kicker kicker--rule">The permanent collection</p>
+      <div class="collection" id="collection"></div>
+      <div class="final__actions">
+        <button class="btn btn--gold host-only" id="btn-again" type="button">Play again</button>
+        <p class="waiting guest-only" id="final-wait">The curator may open another exhibition<span class="dots" aria-hidden="true"></span></p>
+      </div>
+    </section>
+
+    <div class="floor" id="floor" aria-hidden="true">
+      <div class="floor__rope" id="rope"></div>
+      <div class="floor__skirting"></div>
+      <div class="floor__boards"><div class="floor__planks"></div></div>
+    </div>
+    <div class="leaves" id="leaves" aria-hidden="true"></div>
+  </main>
+</div>
+
+<!-- dialogs, built into the page -->
+<div class="veil" id="veil" hidden>
+  <div class="sheet" id="dlg-leave" role="dialog" aria-modal="true" aria-labelledby="dlg-leave-title" hidden>
+    <h2 class="sheet__title" id="dlg-leave-title">Leave the gallery?</h2>
+    <p class="sheet__text" id="dlg-leave-text"></p>
+    <div class="row"><button class="btn" id="leave-no" type="button">Stay</button><button class="btn btn--red" id="leave-yes" type="button">Leave</button></div>
+  </div>
+  <div class="sheet" id="dlg-join" role="dialog" aria-modal="true" aria-labelledby="dlg-join-title" hidden>
+    <h2 class="sheet__title" id="dlg-join-title">Join a room</h2>
+    <p class="sheet__text">Enter the five-character code on the host&rsquo;s screen.</p>
+    <input class="codefield" id="join-code" type="text" inputmode="text" maxlength="5" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ABCDE" aria-label="Room code" enterkeyhint="go">
+    <p class="notice" id="join-error" role="alert" hidden></p>
+    <div class="row"><button class="btn" id="join-no" type="button">Back</button><button class="btn btn--gold" id="join-yes" type="button">Join</button></div>
+  </div>
+  <div class="sheet sheet--guide" id="dlg-how" role="dialog" aria-modal="true" aria-labelledby="dlg-how-title" hidden>
+    <p class="kicker">Visitor&rsquo;s guide</p>
+    <h2 class="sheet__title" id="dlg-how-title">How to play</h2>
+    <ol class="guide">
+      <li><b>One of you is the Muse.</b> It changes every round, so everyone suffers equally.</li>
+      <li><b>Everyone paints the Muse</b> with a twist from the deck, against the clock. The Muse paints a self-portrait.</li>
+      <li><b>The exhibition.</b> Each piece is unveiled, unsigned, with a plaque it does not deserve.</li>
+      <li><b>Vote for your favourite</b> (never your own). The Muse&rsquo;s vote counts double.</li>
+      <li><b>Signatures are revealed.</b> 100 a vote, 200 from the Muse, and a rosette worth 50 for the winner.</li>
+    </ol>
+    <p class="sheet__text">3 to 8 players. Resident artists fill any empty easels.</p>
+    <button class="btn btn--gold" id="how-ok" type="button">Understood</button>
+  </div>
+</div>
+
+<script type="module" src="main.mjs"></script>
+</body>
+</html>

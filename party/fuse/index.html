@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#000000">
+<meta name="description" content="Short Fuse: frantic hot potato for 3 to 8 players. Crack the lock, flick the charge, don't be holding it.">
+<title>Short Fuse</title>
+<link rel="preload" href="fonts/oxanium-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="app">
+  <div id="stage">
+    <canvas id="cv" aria-hidden="true"></canvas>
+    <div id="tags" aria-hidden="true"></div>
+    <div id="heat" aria-hidden="true"></div>
+
+    <header id="bar">
+      <div id="barLeft"></div>
+      <div class="bar-btns">
+        <button id="snd" class="icon" type="button" aria-label="Sound" aria-pressed="true">
+          <svg viewBox="0 0 24 24"><path class="spk" d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path class="on" d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11"/><path class="off" d="M15.5 9.5l5 5M20.5 9.5l-5 5"/></svg>
+        </button>
+        <button id="leave" class="icon" type="button" aria-label="Leave" hidden>
+          <svg viewBox="0 0 24 24"><path d="M10 4H5v16h5M9.5 12H20M16 7.5l4.5 4.5-4.5 4.5"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- ───────── menu ───────── -->
+    <section id="menu" class="screen scroll on">
+      <h1 class="sr">Short Fuse</h1>
+      <div class="menu-body">
+        <p class="tagline">Crack the lock <i></i> Flick it away<b>Don't be holding it</b></p>
+
+        <div class="ident">
+          <button id="sigBtn" class="sig-pick" type="button" aria-label="Change sigil">
+            <span id="sigArt"></span>
+            <small>TAP</small>
+          </button>
+          <div class="ident-fields">
+            <label class="lbl" for="name">Call sign</label>
+            <input id="name" class="field" type="text" maxlength="16" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="YOUR NAME" enterkeyhint="done">
+            <div id="swatches" class="swatches" role="radiogroup" aria-label="Colour">
+              <button type="button" class="sw c0" data-col="0" aria-label="Magenta"></button>
+              <button type="button" class="sw c1" data-col="1" aria-label="Cyan"></button>
+              <button type="button" class="sw c2" data-col="2" aria-label="Yellow"></button>
+            </div>
+          </div>
+        </div>
+
+        <div id="menuMain" class="stack">
+          <button id="solo" class="btn fill y" type="button"><span>Play solo</span><small>vs the house bots</small></button>
+          <div class="pair">
+            <button id="host" class="btn c" type="button"><span>Host</span><small>open a room</small></button>
+            <div class="joinbox">
+              <input id="code" class="field code" type="text" maxlength="5" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="CODE" inputmode="text" enterkeyhint="go" aria-label="Room code">
+              <button id="join" class="btn m" type="button"><span>Join</span></button>
+            </div>
+          </div>
+        </div>
+        <div id="menuInvite" class="stack" hidden>
+          <p class="invited">You are invited to room <b id="inviteCode"></b></p>
+          <button id="joinInvite" class="btn fill y" type="button"><span>Join the room</span></button>
+          <button id="notNow" class="link" type="button">Main menu</button>
+        </div>
+
+        <p id="err" class="err" role="alert" hidden></p>
+        <div class="foot">
+          <button id="howBtn" class="link" type="button">How to play</button>
+          <p>3 to 8 players <i></i> one room <i></i> phones out</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ───────── lobby ───────── -->
+    <section id="lobby" class="screen scroll">
+      <div class="lobby-body">
+        <div class="codeblock">
+          <span class="lbl" id="codeLbl">Room code</span>
+          <div id="roomCode" class="roomcode fringe">-----</div>
+          <button id="invite" class="btn c sm" type="button"><span>Invite link</span></button>
+        </div>
+        <div class="lbl row"><span>Ring</span><span id="count">1 / 8</span></div>
+        <ul id="roster" class="roster"></ul>
+        <div id="hostCtl" class="panel ctl">
+          <div class="ctl-row"><span class="lbl">Bots</span>
+            <div class="stepper"><button id="botDel" type="button" aria-label="Remove a bot">−</button><b id="botN">0</b><button id="botAdd" type="button" aria-label="Add a bot">+</button></div>
+          </div>
+          <div class="ctl-row"><span class="lbl">Lives</span>
+            <div id="livesSeg" class="seg"><button type="button" data-v="1">1</button><button type="button" data-v="2">2</button><button type="button" data-v="3">3</button><button type="button" data-v="4">4</button></div>
+          </div>
+          <div class="ctl-row"><span class="lbl">Fuse</span>
+            <div id="paceSeg" class="seg"><button type="button" data-v="quick">Quick</button><button type="button" data-v="normal">Normal</button><button type="button" data-v="long">Long</button></div>
+          </div>
+        </div>
+        <button id="start" class="btn fill y" type="button"><span>Light it</span><small id="startNote"></small></button>
+        <div id="guestCtl" class="waiting" hidden>
+          <p id="guestSet" class="lbl"></p>
+          <p class="blink">Waiting for the host</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ───────── match ───────── -->
+    <section id="match" class="screen">
+      <div id="rule" class="rule"></div>
+      <div class="bottom">
+        <div id="prompt" class="prompt"></div>
+        <div id="heckle" class="heckle" hidden>
+          <button type="button" class="hk" data-g="0">HA</button>
+          <button type="button" class="hk" data-g="1">BOO</button>
+          <button type="button" class="hk" data-g="2">TICK</button>
+          <button type="button" class="hk" data-g="3">OOPS</button>
+          <button type="button" class="hk quake" id="quake">QUAKE</button>
+        </div>
+      </div>
+      <div id="tally" class="tally" hidden>
+        <div class="panel tally-card">
+          <div id="tallyHead" class="tally-head"></div>
+          <ul id="tallyList" class="tally-list"></ul>
+          <div class="timer"><i id="tallyBar"></i></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ───────── results ───────── -->
+    <section id="results" class="screen scroll">
+      <div class="res-body">
+        <div class="res-title">
+          <span class="lbl">Last one standing</span>
+          <h2 id="winName" class="fringe"></h2>
+        </div>
+        <ol id="rank" class="rank"></ol>
+        <div id="awards" class="awards"></div>
+        <div id="resHost" class="stack">
+          <button id="again" class="btn fill y" type="button"><span>Play again</span></button>
+          <button id="setup" class="link" type="button" hidden>Change the setup</button>
+        </div>
+        <p id="resGuest" class="blink" hidden>Waiting for the host</p>
+      </div>
+    </section>
+
+    <!-- ───────── sheets ───────── -->
+    <div id="how" class="sheet" hidden>
+      <div class="panel sheet-card">
+        <h3>How to play</h3>
+        <ol class="how">
+          <li><b>One charge, hidden fuse.</b> Nobody knows when it blows. It only gets louder.</li>
+          <li><b>Got it? Crack the lock.</b> A tiny puzzle appears only for you. Fumble it and it jams.</li>
+          <li><b>Then flick it.</b> Drag toward any player and let go, or tap them.</li>
+          <li><b>Holding it at the bang costs a life.</b> No lives, you are out and get to heckle.</li>
+          <li><b>Every round has a twist</b>, announced before the countdown. Last one standing wins.</li>
+        </ol>
+        <button id="howClose" class="btn c" type="button"><span>Got it</span></button>
+      </div>
+    </div>
+    <div id="confirm" class="sheet" hidden>
+      <div class="panel sheet-card">
+        <h3>Leave the room?</h3>
+        <p id="confirmNote" class="note"></p>
+        <div class="pair even">
+          <button id="stay" class="btn c" type="button"><span>Stay</span></button>
+          <button id="go" class="btn m" type="button"><span>Leave</span></button>
+        </div>
+      </div>
+    </div>
+    <div id="net" class="net" hidden><span>Reconnecting</span></div>
+
+    <div class="crt" aria-hidden="true"></div>
+  </div>
+</div>
+<script type="module" src="main.mjs"></script>
+</body>
+</html>

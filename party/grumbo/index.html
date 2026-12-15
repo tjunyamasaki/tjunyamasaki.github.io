@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#1f1229">
+<title>Don't Wake Grumbo</title>
+<link rel="preload" href="fonts/fraunces-soft.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+  <pattern id="gz" patternUnits="userSpaceOnUse" width="96" height="96"><image id="gz-img" width="96" height="96"/></pattern>
+</defs></svg>
+
+<div id="desk">
+  <main id="book" data-screen="menu">
+    <!-- The picture: one cave, on every screen. -->
+    <div id="scene" aria-hidden="true"></div>
+
+    <!-- Title lettering (menu) -->
+    <h1 id="title" aria-label="Don't Wake Grumbo"><span class="t1">Don’t wake</span><span class="t2" aria-hidden="true"><b>G</b><b>r</b><b>u</b><b>m</b><b>b</b><b>o</b></span></h1>
+
+    <!-- Top corners: leave, round sign, sound -->
+    <header id="hud">
+      <button id="btn-leave" class="tab" type="button" aria-label="Leave"></button>
+      <div id="sign" hidden><i></i><span id="sign-text"></span></div>
+      <button id="btn-sound" class="tab" type="button" aria-label="Sound"></button>
+    </header>
+    <div id="ribbon" hidden><span></span></div>
+
+    <!-- The text page under the picture. One section shows at a time. -->
+    <section id="page">
+      <div id="page-edge" aria-hidden="true"></div>
+
+      <div class="pane" id="pane-menu">
+        <div class="row who">
+          <div class="picker">
+            <button id="look-prev" class="nib" type="button" aria-label="Previous thief"></button>
+            <div id="look-bust"></div>
+            <button id="look-next" class="nib" type="button" aria-label="Next thief"></button>
+          </div>
+          <label class="field"><span>Your name</span><input id="name" type="text" maxlength="16" autocomplete="off" autocapitalize="words" spellcheck="false" enterkeyhint="done" placeholder="Thief"></label>
+        </div>
+        <div id="menu-actions">
+          <button id="btn-solo" class="cut big go" type="button"><span>Play solo</span><small>you against a table of bots</small></button>
+          <div class="row two">
+            <button id="btn-host" class="cut b" type="button"><span>Host a room</span></button>
+            <div class="joinbox cut c">
+              <input id="code" type="text" maxlength="5" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="go" placeholder="CODE" aria-label="Room code">
+              <button id="btn-join" type="button">Join</button>
+            </div>
+          </div>
+        </div>
+        <div id="menu-invite" hidden>
+          <p class="invite-line">You’re invited to room <b id="invite-code"></b></p>
+          <button id="btn-join-invite" class="cut big go" type="button"><span>Join the heist</span></button>
+          <button id="btn-own" class="link" type="button">or start your own game</button>
+        </div>
+        <p id="menu-error" class="error" role="alert"></p>
+        <div class="row foot">
+          <button id="btn-how" class="link" type="button">How to play</button>
+        </div>
+      </div>
+
+      <div class="pane" id="pane-lobby" hidden>
+        <div class="row codeline">
+          <div class="codetag"><small>Room</small><b id="lobby-code">—</b></div>
+          <button id="btn-invite" class="cut b" type="button"><span>Invite</span></button>
+        </div>
+        <div id="host-controls">
+          <div class="row setting"><span class="lab">Rounds</span><div class="seg" id="set-rounds"></div></div>
+          <div class="row setting"><span class="lab">Grumbo is a</span><div class="seg" id="set-sleeper"></div></div>
+          <div class="row setting"><span class="lab">Bots</span><div class="seg"><button id="bot-less" type="button" aria-label="Remove a bot"></button><b id="bot-count">0</b><button id="bot-more" type="button" aria-label="Add a bot"></button></div></div>
+          <button id="btn-start" class="cut big go" type="button"><span>Start the heist</span><small id="start-note"></small></button>
+        </div>
+        <p id="guest-wait" class="waiting" hidden></p>
+      </div>
+
+      <div class="pane" id="pane-intro" hidden>
+        <p class="chapter" id="intro-chapter"></p>
+        <p class="story" id="intro-story"></p>
+        <p class="hint" id="intro-hint"></p>
+      </div>
+
+      <div class="pane" id="pane-choose" hidden>
+        <div class="row ask">
+          <p id="ask"></p>
+          <div id="timer"><i class="tflame"></i><i class="twax"></i><b id="timer-num"></b></div>
+        </div>
+        <div id="choices"></div>
+        <div id="tricks">
+          <button id="trick-lullaby" class="trick" type="button"></button>
+          <button id="trick-blame" class="trick" type="button"></button>
+        </div>
+        <div id="targets" hidden></div>
+        <button id="btn-lock" class="cut big go" type="button" disabled><span id="lock-label">Pick something</span></button>
+      </div>
+
+      <div class="pane" id="pane-wait" hidden>
+        <p class="chapter">Locked in</p>
+        <p class="story" id="wait-mine"></p>
+        <p class="hint" id="wait-others"></p>
+      </div>
+
+      <div class="pane" id="pane-story" hidden>
+        <p class="line old" id="line-old"></p>
+        <p class="line now" id="line-now"></p>
+      </div>
+    </section>
+
+    <!-- Results: a page of its own -->
+    <section id="results" hidden>
+      <p class="chapter">The End</p>
+      <h2 id="res-title"></h2>
+      <p class="hint" id="res-sub"></p>
+      <div id="podium"></div>
+      <ol id="res-list"></ol>
+      <div class="res-actions">
+        <button id="btn-again" class="cut big go" type="button"><span>Play again</span></button>
+        <p id="res-wait" class="waiting" hidden>Waiting for the host…</p>
+      </div>
+    </section>
+
+    <!-- The turning page between rounds -->
+    <div id="turn" hidden><div id="leaf"><div id="leaf-body"></div></div></div>
+
+    <!-- Built-in dialogs -->
+    <div id="veil" hidden>
+      <div id="dialog" class="sheet" role="dialog" aria-modal="true"></div>
+    </div>
+    <div id="toast" hidden></div>
+    <div id="grain" aria-hidden="true"></div>
+  </main>
+</div>
+<script type="module" src="main.mjs"></script>
+</body>
+</html>

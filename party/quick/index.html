@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#2a198e">
+<meta name="description" content="Quick, Quick! A rapid-fire gauntlet of silly seven-second challenges for 2 to 8 phones.">
+<title>Quick, Quick!</title>
+<link rel="preload" href="fonts/anton.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="desk">
+  <main id="stage" data-screen="menu">
+    <canvas id="scene" aria-hidden="true"></canvas>
+
+    <!-- ───────── menu ───────── -->
+    <section id="menu" class="screen" aria-label="Menu">
+      <header class="masthead">
+        <div class="masthead-sun" aria-hidden="true"></div>
+        <p class="kicker tilt">PARTY GAME No.5 &middot; 2 TO 8 PHONES</p>
+        <h1 class="logo" aria-label="Quick, Quick!"><span class="logo-a" data-t="QUICK," aria-hidden="true">QUICK,</span><span class="logo-b" data-t="QUICK!" aria-hidden="true">QUICK!</span></h1>
+        <div id="mascot" aria-hidden="true"></div>
+        <p class="strap">Silly challenges. Seven seconds each. Everyone at once.</p>
+      </header>
+
+      <div class="who">
+        <div class="who-pick">
+          <button type="button" class="nub" id="face-prev" aria-label="Previous character"></button>
+          <div id="me-sticker" aria-hidden="true"></div>
+          <button type="button" class="nub" id="face-next" aria-label="Next character"></button>
+        </div>
+        <div class="who-fields">
+          <label class="kicker" for="name">YOUR NAME</label>
+          <input id="name" type="text" maxlength="16" autocomplete="off" autocapitalize="words" spellcheck="false" enterkeyhint="done" placeholder="Type it here">
+          <div id="colors" role="group" aria-label="Sticker colour"></div>
+        </div>
+      </div>
+
+      <p id="invite-note" hidden>YOU ARE INVITED! ROOM <b></b> IS WAITING</p>
+      <div class="actions" id="menu-actions">
+        <button type="button" class="btn ink-pink only-free" id="solo"><span>PLAY SOLO <small>vs the bots</small></span></button>
+        <button type="button" class="btn ink-blue only-free" id="host"><span>HOST A ROOM</span></button>
+        <div class="join-row">
+          <input id="code" type="text" maxlength="5" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="go" placeholder="CODE" aria-label="Room code">
+          <button type="button" class="btn ink-yellow" id="join"><span>JOIN</span></button>
+        </div>
+      </div>
+      <p id="menu-error" role="alert" hidden></p>
+      <div class="menu-links">
+        <button type="button" class="linkish" id="how">HOW TO PLAY</button>
+        <button type="button" class="linkish" id="show-all">OTHER WAYS TO PLAY</button>
+      </div>
+    </section>
+
+    <!-- ───────── lobby ───────── -->
+    <section id="lobby" class="screen" aria-label="Lobby">
+      <header class="ticket">
+        <p class="kicker">ROOM CODE &middot; SHARE IT</p>
+        <div id="room-code" aria-live="polite"></div>
+        <button type="button" class="btn ink-yellow small" id="invite"><span id="invite-label">INVITE</span></button>
+      </header>
+      <ul id="roster"></ul>
+      <div id="host-controls">
+        <div class="setting">
+          <span class="kicker">LENGTH</span>
+          <div class="seg" id="set-length">
+            <button type="button" data-v="short">5 QUICK</button><button type="button" data-v="classic">7 CLASSIC</button><button type="button" data-v="long">9 LONG</button>
+          </div>
+        </div>
+        <div class="setting">
+          <span class="kicker">BOTS</span>
+          <div class="seg" id="set-bots">
+            <button type="button" data-v="chill">CHILL</button><button type="button" data-v="sharp">SHARP</button>
+          </div>
+          <button type="button" class="chip" id="add-bot">+ ADD BOT</button>
+        </div>
+        <button type="button" class="btn ink-pink" id="start"><span>START!</span></button>
+        <p class="note" id="start-note"></p>
+      </div>
+      <p id="lobby-wait" class="waitline">WAITING FOR THE HOST TO HIT START</p>
+    </section>
+
+    <!-- ───────── play ───────── -->
+    <section id="play" class="screen" aria-label="Challenge">
+      <header id="hud">
+        <p id="hud-top"><b id="hud-round"></b><span id="hud-title"></span></p>
+        <p id="hud-say"></p>
+        <div id="timer"><i></i></div>
+      </header>
+      <div id="pad"></div>
+      <div id="big" aria-hidden="true"></div>
+      <div id="choices"></div>
+      <p id="hint"></p>
+      <div id="stamp" aria-live="polite"></div>
+      <footer id="rivals-wrap">
+        <p id="rivals-label"></p>
+        <ul id="rivals"></ul>
+      </footer>
+      <div id="card">
+        <div class="card-sun" aria-hidden="true"></div>
+        <p class="kicker" id="card-kicker"></p>
+        <h2 id="card-title"></h2>
+        <p id="card-say"></p>
+        <p id="card-double">DOUBLE POINTS</p>
+      </div>
+      <div id="count" aria-hidden="true"></div>
+    </section>
+
+    <!-- ───────── results ───────── -->
+    <section id="results" class="screen" aria-label="Results">
+      <header class="res-head">
+        <p class="kicker" id="res-kicker"></p>
+        <h2 id="res-title"></h2>
+      </header>
+      <ol id="res-rows"></ol>
+      <div id="res-hero"></div>
+      <p class="waitline" id="res-foot"></p>
+    </section>
+
+    <!-- ───────── podium ───────── -->
+    <section id="podium" class="screen" aria-label="Final results">
+      <div class="pod-sun" aria-hidden="true"></div>
+      <p class="kicker tilt">OFFICIAL &middot; FINAL &middot; NO REFUNDS</p>
+      <h2 class="pod-title" data-t="CHAMPION">CHAMPION</h2>
+      <div id="pod-top"></div>
+      <ol id="pod-rest"></ol>
+      <div class="actions">
+        <button type="button" class="btn ink-pink" id="again"><span>PLAY AGAIN</span></button>
+        <p class="waitline" id="pod-wait">WAITING FOR THE HOST</p>
+      </div>
+    </section>
+
+    <!-- ───────── always there ───────── -->
+    <div id="chrome">
+      <button type="button" class="nub" id="leave" aria-label="Leave the game" hidden></button>
+      <button type="button" class="nub" id="sound" aria-label="Sound on or off"></button>
+    </div>
+    <p id="net" role="status" hidden></p>
+
+    <div id="dialog" hidden>
+      <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="dialog-title">
+        <h2 id="dialog-title"></h2>
+        <div id="dialog-body"></div>
+        <div class="dialog-actions" id="dialog-actions"></div>
+      </div>
+    </div>
+    <div id="dropout" aria-hidden="true"></div>
+  </main>
+</div>
+<script type="module" src="main.mjs"></script>
+</body>
+</html>

@@ -69,6 +69,7 @@ uniform vec4  uPulse;      // x heartbeat envelope, y breath, z arousal, w lid a
 uniform mat3  uBodyRot;    // world -> body-local rotation about PIVOT
 uniform vec3  uBodyC;      // body centre, world
 uniform float uAmb;        // 'house lights' for inspecting the model (key L)
+uniform int   uZero;       // always 0: keeps compilers from unrolling / inlining the march loops
 
 out vec4 fragColor;
 
@@ -154,7 +155,7 @@ float ribs(vec3 q) {
     vec2 H = R * vec2(0.98007, -0.19867);            // hinge at angle -0.2
     vec2 v = r.xz - H;
     v = vec2(ca * v.x - sa * v.y, sa * v.x + ca * v.y) + H;
-    float ar = atan(v.y, v.x);
+    float ar = atan(v.y, v.x + 1e-6);
     float a = clamp(ar, -0.2, 1.52);
     float u = (a + 0.2) / 1.72;
     float F = 1.0 + u * u * (0.22 + 0.85 * open);    // fan out vertically toward the tips
@@ -165,7 +166,7 @@ float ribs(vec3 q) {
     float amax = 1.52 - 0.34 * hk;
     float a2 = min(a, amax);
     float u2 = (a2 + 0.2) / (amax + 0.2);
-    float th = mix(0.066, 0.012, sqrt(u2)) * (1.0 + 0.10 * sin(u2 * 34.0));
+    float th = mix(0.066, 0.012, sqrt(max(u2, 0.0))) * (1.0 + 0.10 * sin(u2 * 34.0));
     yy += 0.012 * sin(uTime * 1.1 + id * 1.7 + sg) * u;
     rb = min(rb, length(vec3(v - R * vec2(cos(a2), sin(a2)), yy * F)) - th);
     // webbing between the lashes: thin, scalloped, sagging a little between rays
@@ -233,7 +234,7 @@ float map(vec3 p) {
   gSin = 1.0;
   if (gCut < 0.1) {
     vec3 m = q - gEyeC;
-    float sa = atan(m.y, m.x) + 0.35;
+    float sa = atan(m.y, m.x + 1e-5) + 0.35;
     float sid = floor(sa / 0.8976);
     float al = sa - (sid + 0.5) * 0.8976 + 0.13 * sin(sid * 5.3);
     vec2 pl = length(m.xy) * vec2(cos(al), sin(al));
@@ -295,13 +296,18 @@ float map(vec3 p) {
 }
 
 vec3 calcN(vec3 p, float t) {
-  vec2 e = vec2(1.0, -1.0) * 0.0011 * max(t * 0.35, 1.0);
-  return normalize(e.xyy * map(p + e.xyy) + e.yyx * map(p + e.yyx) + e.yxy * map(p + e.yxy) + e.xxx * map(p + e.xxx));
+  float h = 0.0011 * max(t * 0.35, 1.0);
+  vec3 n = vec3(0.0);
+  for (int i = uZero; i < 4; i++) {
+    vec3 e = 0.5773 * (2.0 * vec3(float(((i + 3) >> 1) & 1), float((i >> 1) & 1), float(i & 1)) - 1.0);
+    n += e * map(p + e * h);
+  }
+  return normalize(n);
 }
 
 float calcAO(vec3 p, vec3 n) {
   float o = 0.0, s = 1.0;
-  for (int i = 0; i < 5; i++) {
+  for (int i = uZero; i < 5; i++) {
     float h = 0.012 + 0.06 * float(i);
     o += (h - map(p + n * h)) * s;
     s *= 0.8;
@@ -311,7 +317,7 @@ float calcAO(vec3 p, vec3 n) {
 
 float shadow(vec3 ro, vec3 rd, float tmin, float tmax) {
   float res = 1.0, t = tmin;
-  for (int i = 0; i < 24; i++) {
+  for (int i = uZero; i < 24; i++) {
     float h = map(ro + rd * t);
     res = min(res, 10.0 * h / t);
     t += clamp(h, 0.025, 0.6);
@@ -324,7 +330,7 @@ float shadow(vec3 ro, vec3 rd, float tmin, float tmax) {
 // long shadow ray from the wall: more steps, wider penumbra
 float shadowFar(vec3 ro, vec3 rd, float tmin, float tmax, float jit) {
   float res = 1.0, t = tmin + jit * 0.12;
-  for (int i = 0; i < 48; i++) {
+  for (int i = uZero; i < 48; i++) {
     float h = map(ro + rd * t);
     res = min(res, 7.0 * h / (t + 0.5));
     t += clamp(h * (0.6 + 0.3 * jit), 0.03, 0.8);
@@ -370,7 +376,7 @@ vec3 eyeAlbedo(vec3 ne, vec3 look, float pup, float slit, out float pupilMask) {
   vec2 e = vec2(dot(ne, ux), dot(ne, uy));
   float fr = dot(ne, look);
   float r = fr > 0.0 ? length(e) : 2.0 - length(e);
-  float th = atan(e.y, e.x);
+  float th = atan(e.y, e.x + 1e-5);
   const float IR = 0.60;
 
   // sclera: tallow, bloodshot toward the root
@@ -432,7 +438,7 @@ void main() {
   vec2 bt = cylT(ro, rd, 2.35);
   if (bt.y > 0.0) {
     t = max(bt.x, 0.1);
-    for (int i = 0; i < 84; i++) {
+    for (int i = uZero; i < 84; i++) {
       float d = map(ro + rd * t);
       if (d < 0.0012 * t) { tHit = t; break; }
       t += d * 0.88;
@@ -891,7 +897,7 @@ function sim(dt) {
   var tdir = norm([S.aim[0] + right[0] * trm[0] + up[0] * trm[1] - tpos[0], S.aim[1] + right[1] * trm[0] + up[1] * trm[1] - tpos[1], S.aim[2] + right[2] * trm[0] + up[2] * trm[1] - tpos[2]]);
   // tired batteries
   S.flickT -= dt;
-  if (S.flickT <= 0) { S.flickT = 0.04 + Math.random() * 0.08; S.flickerT = Math.random() < 0.035 ? 0.72 + Math.random() * 0.2 : 0.97 + Math.random() * 0.06; }
+  if (S.flickT <= 0) { S.flickT = 0.04 + Math.random() * 0.08; S.flickerT = Math.random() < 0.02 ? 0.72 + Math.random() * 0.2 : 0.97 + Math.random() * 0.06; }
   S.flicker = ease(S.flicker, S.flickerT || 1, 30, dt);
 
   // --- body pose: pendulum about a pivot far above
@@ -978,7 +984,14 @@ function sim(dt) {
 }
 
 // ------------------------------------------------------------------ input
+var firstPt = null;
 function setPointer(e) {
+  // browsers synthesise a move for a cursor that is merely resting on the page at load:
+  // keep the torch on autopilot until the pointer has really travelled (or pressed)
+  if (!S.hasPointer && e.type === 'pointermove') {
+    if (!firstPt) { firstPt = [e.clientX, e.clientY]; return; }
+    if (Math.hypot(e.clientX - firstPt[0], e.clientY - firstPt[1]) < 8) return;
+  }
   var r = canvas.getBoundingClientRect();
   S.mx = (2 * (e.clientX - r.left) - r.width) / r.height;
   S.my = (r.height - 2 * (e.clientY - r.top)) / r.height;
@@ -1003,7 +1016,7 @@ canvas.addEventListener('pointerup', endDrag);
 canvas.addEventListener('pointercancel', endDrag);
 canvas.addEventListener('contextmenu', function (e) { e.preventDefault(); });
 // pointer gone (mouse left the window, finger lifted): let the torch wander on its own again
-document.documentElement.addEventListener('mouseleave', function () { if (!S.drag) S.hasPointer = false; });
+document.documentElement.addEventListener('mouseleave', function () { if (!S.drag) { S.hasPointer = false; firstPt = null; } });
 canvas.addEventListener('pointerup', function (e) { if (e.pointerType === 'touch') S.lastMove = S.t - 39; });
 
 // ------------------------------------------------------------------ audio (starts only after a click / key)
@@ -1153,6 +1166,7 @@ function draw() {
   gl.uniform3fv(su.uTorchDir, u.tdir);
   gl.uniform1f(su.uTorchI, 18.5 * S.flicker);
   gl.uniform1f(su.uAmb, S.amb);
+  gl.uniform1i(su.uZero, 0);
   gl.uniform3f(su.uLook, S.gaze.x, S.gaze.y, S.gaze.z);
   var ls = [], bl = [];
   for (var i = 0; i < 5; i++) {
@@ -1182,18 +1196,28 @@ function draw() {
   frame++;
 }
 
+var downStreak = 0, streakStart = 1, lastAvg = 0, futile = 0, locked = false;
 function adapt(ms) {
-  if (fixedRes) return;
+  if (fixedRes || locked) return;
   acc += ms; accN++;
   if (accN < 24 && acc < 1500) return;
   var avg = acc / accN; acc = 0; accN = 0;
   holdUp -= 1;
   if (avg > 23 && scale > 0.3) {                 // under ~43 fps: step the internal resolution down
+    if (downStreak > 0 && avg > lastAvg * 0.93) {
+      // the last step bought nothing, so pixels are not the bottleneck (e.g. a 30 Hz capped display): undo and stop
+      if (++futile >= 2) { scale = streakStart; locked = true; return; }
+    } else futile = 0;
+    if (downStreak === 0) streakStart = scale;
+    downStreak++; lastAvg = avg;
     scale = Math.max(0.3, scale * (avg > 70 ? 0.6 : avg > 40 ? 0.75 : 0.87));
-    goodFor = 0; holdUp = 12;
-  } else if (avg < 17.6 && scale < scaleCeil && holdUp <= 0) {
-    if (++goodFor >= 5) { scale = Math.min(scaleCeil, scale * 1.1); goodFor = 0; holdUp = 20; }
-  } else goodFor = 0;
+    goodFor = 0; holdUp = 60;
+  } else {
+    downStreak = 0; futile = 0;
+    if (avg < 17.6 && scale < scaleCeil && holdUp <= 0) {
+      if (++goodFor >= 5) { scale = Math.min(scaleCeil, scale * 1.1); goodFor = 0; holdUp = 20; }
+    } else goodFor = 0;
+  }
 }
 
 function loop(now) {
@@ -1205,7 +1229,7 @@ function loop(now) {
   sim(dt);
   audioTick(dt);
   draw();
-  adapt(Math.min(ms, 500));
+  adapt(Math.min(ms, 3000));
   if (showDbg && frame % 15 === 0) dbg.textContent = texW + 'x' + texH + '  ' + ms.toFixed(1) + 'ms  exp ' + S.exposure.toFixed(2);
 }
 

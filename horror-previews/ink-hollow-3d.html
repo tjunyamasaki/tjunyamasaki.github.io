@@ -794,10 +794,12 @@ function newPose(seed, o) {
     if (tier === 0) { ang = 16 + r() * 50; ext = 0.8 + r() * 0.16; }
     else if (tier === 1) { ang = 34 + r() * 62; ext = 0.62 + r() * 0.3; }
     else { ang = 12 + r() * 46; ext = 0.7 + r() * 0.24; }
-    p.arms.push({ ang: ang * D, ext, fwd: 0.05 + r() * 0.3, clasp: false });
+    // fore-and-aft as well as outward, so the six arms fan apart from the side too
+    const fwd = tier === 0 ? -0.4 + r() * 0.95 : tier === 1 ? 0.05 + r() * 0.85 : -0.6 + r() * 0.95;
+    p.arms.push({ ang: ang * D, ext, fwd, clasp: false });
   }
   const sp = r();
-  if (o && o.first) { p.arms[4].clasp = true; p.arms[0].ang = 30 * D; p.arms[0].ext = 0.9; p.arms[1].ang = 58 * D; p.arms[1].ext = 0.84; p.arms[2].ang = 82 * D; p.arms[2].ext = 0.7; p.arms[3].ang = 44 * D; p.arms[3].ext = 0.9; p.arms[5].ang = 26 * D; p.yawOff = 0.1; p.tilt = 0.14; }
+  if (o && o.first) { p.arms[4].clasp = true; p.arms[0].ang = 30 * D; p.arms[0].ext = 0.9; p.arms[1].ang = 58 * D; p.arms[1].ext = 0.84; p.arms[2].ang = 82 * D; p.arms[2].ext = 0.7; p.arms[3].ang = 44 * D; p.arms[3].ext = 0.9; p.arms[5].ang = 26 * D; p.arms[0].fwd = 0.5; p.arms[1].fwd = -0.32; p.arms[2].fwd = 0.2; p.arms[3].fwd = 0.75; p.arms[5].fwd = -0.5; p.yawOff = 0.1; p.tilt = 0.14; }
   else if (sp < 0.3) { const k = Math.floor(r() * 2); p.arms[k].ang = (112 + r() * 40) * D; p.arms[k].ext = 0.8; }
   else if (sp < 0.6) { p.arms[2 + Math.floor(r() * 2)].clasp = true; }
   return p;
@@ -1128,7 +1130,7 @@ function update(dt, t) {
   S.beat += dt * (0.52 + 0.55 * S.att + 1.2 * S.startle);
 
   // the body only shuffles round when it has to; the head does the following
-  const camYaw = Math.atan2(cam.eye[0], cam.eye[2]), want = camYaw + pose.yawOff, dy = angDiff(want, C.yaw), lim = 1.75;
+  const camYaw = Math.atan2(cam.eye[0], cam.eye[2]), want = camYaw + pose.yawOff, dy = angDiff(want, C.yaw), lim = 1.25;
   if (Math.abs(dy) > lim) C.yaw += (dy - Math.sign(dy) * lim) * (1 - Math.exp(-dt * 2.4));
   if (pendingPose) C.yaw += dy * (1 - Math.exp(-dt * 1.2));
   const toCam = V.norm(V.sub([cam.eye[0], 0, cam.eye[2]], [0, 0, 0])), kL = 1 - Math.exp(-dt * 1.6);
@@ -1294,7 +1296,7 @@ function render(t) {
 function frame(now) {
   requestAnimationFrame(frame);
   if (!ready) return;
-  const t = now / 1000 - T0, raw = t - lastT, dt = clamp(raw, 0.001, 0.05); lastT = t;
+  const t = now / 1000 - T0, raw = t - lastT, dt = clamp(raw, 0.001, 0.1); lastT = t;
   // if the machine is struggling, paint on a smaller sheet (twice at most)
   if (!HQ && t > 2.5 && raw < 0.6 && document.visibilityState === 'visible') {
     perfN++; perfT += raw;

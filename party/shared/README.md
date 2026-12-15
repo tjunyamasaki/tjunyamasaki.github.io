@@ -49,7 +49,7 @@ any small JSON value (4 KB at most) such as `{ hue: 210, face: 3 }`.
 | `room.addBot(profile)` / `room.remove(id)` | host | Bots are roster entries with `bot: true`; the host game plays for them. `remove` also kicks a human |
 | `room.lock(true)` | host | New players are refused while locked; known players can still rejoin |
 | `room.setProfile(profile)` | all | Roster updates for everyone |
-| `room.now()` | all | Host wall clock in ms (estimated on guests). Schedule shared moments as timestamps on this clock |
+| `room.now()` | all | Host wall clock in ms (estimated on guests). Schedule shared moments as timestamps on this clock. It is epoch-sized: animate from the time since an event, never feed it straight into angles or offsets |
 | `room.ping` | guest | Last round trip in ms |
 | `room.inviteUrl()` | all | Current page with `?room=CODE`; `roomCodeFromUrl()` reads it back |
 | `room.leave()` | all | Host leaving ends the room for everyone |

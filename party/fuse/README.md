@@ -29,7 +29,9 @@ bots; **Host** gives a five-character code and an invite link for everyone else.
 Each round announces one modifier before the countdown: Clean Run (round one),
 No Return, Twin Charge, Hair Trigger, Masked, Carousel, Deadbolt, Close
 Quarters. The host picks lives (1 to 4) and fuse length in the lobby and can add
-or remove bots; the ring is always filled to at least three.
+or remove bots; the ring is always filled to at least three. Bots give up
+their seats when people arrive, and everyone in the ring gets a different sigil
+(you keep the one you picked unless someone earlier in the room has it).
 
 ## Files
 
@@ -65,7 +67,8 @@ before it fires. What guests can see is only "how long has it been burning"
 - Host to one player: `{ t: 'no', c }` when a throw is refused, so the
   thrower's optimistic launch snaps back.
 - Player to host: `crack { c, n }`, `throw { c, to }`, `fumble { c }`,
-  `taunt { g }`, `shake`, and for the host `start`, `again`, `set`, `bot`.
+  `taunt { g }`, `shake`, and for the host `start`, `again`, `set`, `bot`,
+  `kick` (lobby only).
 
 **Fast channel (cosmetic only, fine to lose):** `{ t: 'fx', k }` with `k` one
 of `taunt`, `shake`, `fumble`, `flare`.
@@ -89,6 +92,9 @@ keeps their seat and lives. If they are holding a charge it keeps burning and
 blows on them (capped at 3.5 s so the ring never waits long). An idle player
 simply eats the blast. A player who leaves on purpose is out; a charge they held
 drops to someone else. If that leaves one player, the match ends.
+A match seats only the people connected when it starts; someone still shown as
+lost in the lobby sits it out, and the host can remove them with the cross next
+to their name.
 
 **Host leaves.** The room closes; guests return to the menu with the reason
 shown. There is no host migration.

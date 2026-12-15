@@ -25,10 +25,12 @@
 
 /* =========================================================================
    LINTEL — a procedural VHS creature study.
-   Pipeline: low-res 2D scene canvas (hallway + creature + burned-in date
-   stamp)  ->  WebGL "tape" pass (YIQ chroma bleed, line jitter, tracking,
-   head-switch noise, dropouts, roll, scanlines, barrel, vignette), with the
-   camcorder OSD composited as a second, stable layer.
+   Pipeline: 480-line 2D scene canvas (hallway + creature)  ->  WebGL "tape"
+   pass (YIQ chroma bleed, line jitter, tracking, head-switch noise,
+   dropouts, roll, scanlines, barrel, vignette). The camcorder OSD is a
+   second texture: REC / counter / caption stay rock steady, the date stamp
+   corner is treated as recorded signal and tears with the picture.
+   Keys: M sound, Left/Right step through the tape.  ?beat=N&hold freezes a beat.
    ========================================================================= */
 
 const TAU = Math.PI * 2;

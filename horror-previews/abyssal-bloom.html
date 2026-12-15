@@ -201,10 +201,13 @@ float map(vec3 p) {
   float srad = 0.19 + 0.04 * sin(q.y * 5.0 + uTime * 1.7);
   float syn = min(sy, 0.0);
   float st = length(vec3(sr, syn)) - srad;
-  float ha = q.y * 3.2 + 0.6 * sin(q.y * 1.7 + uTime * 0.25);
-  vec2 hd = vec2(cos(ha), sin(ha)) * (srad * 0.92);
-  float cord = min(length(vec3(sr - hd, syn)), length(vec3(sr + hd, syn))) - 0.05;
-  st = smin(st, cord, 0.06) * 0.8;
+  if (sy > -0.25) {
+    float ha = q.y * 3.2 + 0.6 * sin(q.y * 1.7 + uTime * 0.25);
+    vec2 hd = vec2(cos(ha), sin(ha)) * (srad * 0.92);
+    float cord = min(length(vec3(sr - hd, syn)), length(vec3(sr + hd, syn))) - 0.05;
+    st = smin(st, cord, 0.06);
+  }
+  st *= 0.8;
   d = smin(d, st, 0.30);
 
   // --- domain-warped lumps and travelling annular creases
@@ -316,12 +319,12 @@ float shadow(vec3 ro, vec3 rd, float tmin, float tmax) {
 }
 
 // long shadow ray from the wall: more steps, wider penumbra
-float shadowFar(vec3 ro, vec3 rd, float tmin, float tmax) {
-  float res = 1.0, t = tmin;
+float shadowFar(vec3 ro, vec3 rd, float tmin, float tmax, float jit) {
+  float res = 1.0, t = tmin + jit * 0.12;
   for (int i = 0; i < 48; i++) {
     float h = map(ro + rd * t);
     res = min(res, 7.0 * h / (t + 0.5));
-    t += clamp(h * 0.8, 0.03, 0.8);
+    t += clamp(h * (0.6 + 0.3 * jit), 0.03, 0.8);
     if (res < 0.01 || t > tmax) break;
   }
   res = clamp(res, 0.0, 1.0);
@@ -590,7 +593,7 @@ void main() {
       alb = mix(alb, vec3(0.10, 0.06, 0.09), smoothstep(0.45, 0.7, fbm(wp * 0.6 + 5.0)) * 0.6);
       float sh = 1.0;
       vec2 ct = cylT(pw, L, 2.35);
-      if (ct.y > 0.0) sh = shadowFar(pw, L, max(ct.x, 0.05), min(ct.y, ld));
+      if (ct.y > 0.0) sh = shadowFar(pw, L, max(ct.x, 0.05), min(ct.y, ld), jit);
       vec3 Hh = normalize(L + V);
       float spec = pow(max(dot(n, Hh), 0.0), 90.0) * (0.15 + 1.6 * streak);
       col = (alb * max(dot(n, L), 0.0) + vec3(spec) * 0.25) * beam * sh * LIGHTCOL;
@@ -766,7 +769,8 @@ gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
 
 // ------------------------------------------------------------------ resolution
 var fixedRes = parseFloat(Q.get('res')) || 0;
-var PIXEL_BUDGET = 520000;              // internal pixels to aim for before adapting
+var PIXEL_BUDGET = 430000;              // internal pixels to start from; adapts between 0.3x and the ceiling below
+var PIXEL_CEIL = 760000;
 var scale = 1, scaleCeil = 1;
 function resize() {
   var dpr = Math.min(window.devicePixelRatio || 1, 1.5);
@@ -774,9 +778,9 @@ function resize() {
   var h = Math.max(2, Math.round(canvas.clientHeight * dpr));
   if (canvas.width !== w || canvas.height !== h) {
     canvas.width = w; canvas.height = h;
-    scaleCeil = Math.min(1, Math.sqrt(PIXEL_BUDGET / (w * h)));
-    scale = fixedRes ? Math.min(fixedRes, 1) : Math.min(scale, scaleCeil) || scaleCeil;
-    if (!fixedRes && !resize.done) scale = scaleCeil;
+    scaleCeil = Math.min(1, Math.sqrt(PIXEL_CEIL / (w * h)));
+    var start = Math.min(1, Math.sqrt(PIXEL_BUDGET / (w * h)));
+    scale = fixedRes ? Math.min(fixedRes, 1) : (resize.done ? Math.min(scale, scaleCeil) : start);
     resize.done = true;
   }
 }
@@ -851,7 +855,7 @@ function sim(dt) {
   var aspect = canvas.width / canvas.height;
 
   // --- where the viewer is pointing (autopilot takes over when the pointer has gone quiet)
-  var idle = !S.hasPointer || (t - S.lastMove) > 7;
+  var idle = !S.hasPointer || (t - S.lastMove) > 45;
   S.auto = ease(S.auto, idle ? 1 : 0, idle ? 0.6 : 5, dt);
   var ax = 0.40 * Math.sin(t * 0.21 + 0.4) + 0.20 * Math.sin(t * 0.53 + 1.3);
   var ay = 0.02 + 0.36 * Math.sin(t * 0.17 + 0.6) + 0.12 * Math.sin(t * 0.71);
@@ -995,6 +999,9 @@ function endDrag() { S.drag = false; canvas.classList.remove('drag'); }
 canvas.addEventListener('pointerup', endDrag);
 canvas.addEventListener('pointercancel', endDrag);
 canvas.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+// pointer gone (mouse left the window, finger lifted): let the torch wander on its own again
+document.addEventListener('mouseleave', function () { if (!S.drag) S.hasPointer = false; });
+canvas.addEventListener('pointerup', function (e) { if (e.pointerType === 'touch') S.lastMove = S.t - 39; });
 
 // ------------------------------------------------------------------ audio (starts only after a click / key)
 var sndBtn = document.getElementById('snd'), sndLbl = sndBtn.querySelector('em');
@@ -1175,11 +1182,11 @@ function draw() {
 function adapt(ms) {
   if (fixedRes) return;
   acc += ms; accN++;
-  if (accN < 24) return;
+  if (accN < 24 && acc < 1500) return;
   var avg = acc / accN; acc = 0; accN = 0;
   holdUp -= 1;
   if (avg > 23 && scale > 0.3) {                 // under ~43 fps: step the internal resolution down
-    scale = Math.max(0.3, scale * (avg > 40 ? 0.72 : 0.86));
+    scale = Math.max(0.3, scale * (avg > 70 ? 0.6 : avg > 40 ? 0.75 : 0.87));
     goodFor = 0; holdUp = 12;
   } else if (avg < 17.6 && scale < scaleCeil && holdUp <= 0) {
     if (++goodFor >= 5) { scale = Math.min(scaleCeil, scale * 1.1); goodFor = 0; holdUp = 20; }
@@ -1195,7 +1202,7 @@ function loop(now) {
   sim(dt);
   audioTick(dt);
   draw();
-  if (ms < 400) adapt(ms);
+  adapt(Math.min(ms, 500));
   if (showDbg && frame % 15 === 0) dbg.textContent = texW + 'x' + texH + '  ' + ms.toFixed(1) + 'ms  exp ' + S.exposure.toFixed(2);
 }
 

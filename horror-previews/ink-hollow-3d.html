@@ -38,6 +38,11 @@
    pressure-varying outlines, reserved gaps between overlapping forms,
    bleeding wash halos, distance fading into the paper. The paper, the
    marginalia, the seal and the pooled ink live in screen space.
+
+   Drag to circle it; wheel or W/S to approach or back off, A/D to
+   orbit; rest the cursor near it and it reaches; click to startle it.
+   M or the corner label toggles sound. Internal resolution is capped
+   and steps down if frames run slow (append #hq to the URL to pin it).
    ===================================================================== */
 
 const TAU = Math.PI * 2;
@@ -335,7 +340,7 @@ function glyph(g, x, y, s, seed, alpha) {
   st.forEach((p, i) => brush(g, p, { seed: seed * 3.7 + i * 3.3, dry: 0.12 + r() * 0.5, alpha: alpha, step: Math.max(1, s * 0.05), density: 1.4 }));
 }
 
-let glyphSlots = [], glyphIdx = 0, glyphTimer = 0, capRect = [2, 2, 1, 1];
+let glyphSlots = [], glyphIdx = 0, glyphTimer = 0, capRect = [2, 2, 1, 1], capRect2 = [-9, -9, 1, 1];
 function layoutMarginalia() {
   const g = pg, r = mulberry32(303), mn = Math.min(W, H);
   g.globalCompositeOperation = 'multiply';
@@ -347,6 +352,7 @@ function layoutMarginalia() {
   for (let i = 0; i < nT; i++) glyph(g, tx + (r() - 0.5) * ts * 0.08, ty + i * ts * 1.14, ts, 500 + i * 7.13, 0.9);
   // seal under the title
   drawSeal(g, tx + ts * 0.02, ty + (nT - 0.5) * ts * 1.14 + ts * 0.62, ts * 0.86);
+  { const hh = (nT * ts * 1.14 + ts * 1.5) / 2; capRect2 = [(tx + ts * 0.3) / W, (ty - ts * 0.6 + hh) / H, ts * 1.15 / W, hh / H]; }
   // small gloss beside the title
   const gs0 = U * 0.026;
   for (let i = 0; i < 7; i++) glyphSlots.push({ x: tx + ts * 0.95, y: ty - ts * 0.3 + i * gs0 * 1.3, s: gs0, seed: 700 + i * 3.71, pre: true });
@@ -688,7 +694,7 @@ void main(){
 const FS_COMP = `#version 300 es
 precision highp float;
 uniform sampler2D uG0,uG1,uBl,uPaper,uStain,uGhost;
-uniform vec2 uRes; uniform vec4 uCap; uniform float uBoil,uGhostA,uPx,uTime; uniform int uMode;
+uniform vec2 uRes; uniform vec4 uCap, uCap2; uniform float uBoil,uGhostA,uPx,uTime; uniform int uMode;
 out vec4 o;
 ${GLSL_NOISE}
 ${GLSL_DEPTH}
@@ -733,7 +739,8 @@ void main(){
   dens=dens+(1.-dens)*halo;
   dens*=1.-.28*smoothstep(.55,.95,gran)*(1.-dens*.6);
   vec2 pu=vec2(uv.x,1.-uv.y);
-  { vec2 e=(pu-uCap.xy)/uCap.zw+(w1+vec2(gran-.5))*.5; dens*=1.-.86*smoothstep(-.5,.6,min(e.x,e.y)); }
+  { vec2 e=(pu-uCap.xy)/uCap.zw+(w1+vec2(gran-.5))*.5; dens*=1.-.86*smoothstep(-.5,.6,min(e.x,e.y));
+    e=abs(pu-uCap2.xy)/uCap2.zw+(w1+vec2(gran-.5))*.3; dens*=1.-.62*smoothstep(1.45,.75,max(e.x,e.y)); }
   dens=clamp(dens,0.,1.);
   if(uMode==1){ float prev=texture(uGhost,uv).r*uGhostA*.6; o=vec4(vec3(max(prev,dens*cre*.2)),1.); return; }
   vec3 pap=texture(uPaper,pu).rgb;
@@ -1087,7 +1094,7 @@ const drag = { on: false, moved: 0, x: 0, y: 0, id: -1 };
 function updateCamera(dt, t) {
   if (cam.pYaw !== undefined) ghostA *= Math.exp(-(Math.abs(cam.yaw - cam.pYaw) * 1.6 + Math.abs(cam.pitch - cam.pPitch) * 1.6 + Math.abs(cam.dist - cam.pDist)));
   const idle = sstep(2.5, 5, t - cam.lastInput);
-  cam.yaw += idle * 0.085 * Math.cos(t * 0.17) * dt;
+  cam.yaw += idle * 0.055 * Math.cos(t * 0.17) * dt;
   cam.pitch += idle * 0.012 * Math.cos(t * 0.11 + 1) * dt;
   cam.dist += idle * 0.035 * Math.sin(t * 0.13) * dt;
   cam.pitch = clamp(cam.pitch, 0.015, 0.62); cam.dist = clamp(cam.dist, cam.dMin, cam.dMax);
@@ -1257,7 +1264,7 @@ function composite(mode, w, h, scale) {
   const P = P_COMP; gl.useProgram(P.p);
   bindTex(0, gbuf.texs[0], P.u('uG0')); bindTex(1, gbuf.texs[1], P.u('uG1')); bindTex(2, q1.texs[0], P.u('uBl')); bindTex(3, T_paper, P.u('uPaper')); bindTex(4, T_stain, P.u('uStain')); bindTex(5, gh[ghIdx].texs[0], P.u('uGhost'));
   gl.uniform2f(P.u('uRes'), w, h); gl.uniform1f(P.u('uBoil'), boil % 64); gl.uniform1f(P.u('uFar'), 140); gl.uniform1f(P.u('uPx'), px * scale);
-  gl.uniform1f(P.u('uGhostA'), ghostA * (0.25 + 0.75 * Math.exp(-ghostAge / 12))); gl.uniform1i(P.u('uMode'), mode); gl.uniform4f(P.u('uCap'), capRect[0], capRect[1], capRect[2], capRect[3]);
+  gl.uniform1f(P.u('uGhostA'), ghostA * (0.25 + 0.75 * Math.exp(-ghostAge / 12))); gl.uniform1i(P.u('uMode'), mode); gl.uniform4f(P.u('uCap'), capRect[0], capRect[1], capRect[2], capRect[3]); gl.uniform4f(P.u('uCap2'), capRect2[0], capRect2[1], capRect2[2], capRect2[3]);
   gl.viewport(0, 0, w, h); gl.bindVertexArray(emptyVao); gl.drawArrays(gl.TRIANGLES, 0, 3);
 }
 function render(t) {

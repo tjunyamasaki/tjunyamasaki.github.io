@@ -92,14 +92,20 @@
   .stage { position: fixed; inset: 0; z-index: 10; background: #05060c; display: flex; flex-direction: column; }
   .stage[hidden] { display: none; }
   .stage iframe { flex: 1; width: 100%; border: 0; background: #000; min-height: 0; }
+  .bar {
+    flex: none; display: flex; align-items: center; gap: 12px; width: 100%;
+    padding: max(6px, env(safe-area-inset-top)) 10px 6px; background: var(--ink); color: #fff;
+    font: 800 13px/1 var(--display);
+  }
+  .bar span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: right; opacity: .75; }
   .close {
-    position: absolute; z-index: 2; top: max(8px, env(safe-area-inset-top)); left: 50%; transform: translateX(-50%);
-    min-height: 34px; padding: 0 14px; border: 2px solid #fff; border-radius: 999px;
-    background: #0d0f1acc; color: #fff; font: 800 12px/1 var(--display); letter-spacing: .06em; cursor: pointer; opacity: .82;
+    min-height: 36px; padding: 0 14px; border: 2px solid #fff; border-radius: 999px;
+    background: none; color: #fff; font: inherit; letter-spacing: .04em; cursor: pointer; touch-action: manipulation;
   }
   @media (min-width: 760px) {
     .stage { align-items: center; justify-content: center; }
-    .stage iframe { flex: none; width: min(430px, 100%); height: min(900px, calc(100% - 70px)); border-radius: 28px; outline: 3px solid #fff3; }
+    .stage { justify-content: flex-start; gap: 14px; }
+    .stage iframe { flex: none; width: min(430px, 100%); height: min(900px, calc(100% - 78px)); border-radius: 28px; outline: 3px solid #fff3; }
   }
   @media (prefers-reduced-motion: reduce) { * { transition: none !important; scroll-behavior: auto !important; } }
 </style>
@@ -120,7 +126,7 @@
   </footer>
 </main>
 <div class="stage" id="stage" hidden>
-  <button class="close" id="close" type="button">Back to the pack</button>
+  <div class="bar"><button class="close" id="close" type="button">&larr; Back to the pack</button><span id="stage-name"></span></div>
   <iframe id="frame" title="Game preview" allow="fullscreen; autoplay"></iframe>
 </div>
 <script type="module">
@@ -275,6 +281,7 @@
   function open(game) {
     frame.src = `./${game.slug}/index.html`;
     frame.title = `${game.name} preview`;
+    document.getElementById('stage-name').textContent = `${game.name}, solo preview`;
     stage.hidden = false;
     document.body.style.overflow = 'hidden';
   }

@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Party pack</title>
+<meta name="description" content="Five quick party games for a room full of phones. One hosts, everyone joins with a code.">
+<style>
+  :root {
+    /* Layout: one column of tall ticket-like cards on a flat field; each card borrows its game's key colour. */
+    --field: #1d2bd6;
+    --field-deep: #1620a8;
+    --ink: #0d0f1a;
+    --card: #fffdf7;
+    --pop: #ffd83a;
+    --muted: #5b6072;
+    --display: ui-rounded, "SF Pro Rounded", "Arial Rounded MT Bold", "Nunito", "Trebuchet MS", system-ui, sans-serif;
+    --body: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    color-scheme: light;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    background: var(--field);
+    background-image: radial-gradient(circle at 1px 1px, #ffffff1f 1.5px, transparent 0);
+    background-size: 22px 22px;
+    color: var(--ink);
+    font-family: var(--body);
+    -webkit-tap-highlight-color: transparent;
+  }
+  main {
+    max-width: 1080px;
+    margin: 0 auto;
+    padding: max(28px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(40px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+  }
+  header { color: #fff; padding: 8px 4px 26px; }
+  .kicker {
+    display: inline-block; margin: 0 0 14px; padding: 6px 12px; border-radius: 999px;
+    background: var(--pop); color: var(--ink);
+    font: 800 12px/1 var(--display); letter-spacing: .12em; text-transform: uppercase;
+    transform: rotate(-2deg);
+  }
+  h1 {
+    margin: 0; font: 900 clamp(52px, 15vw, 112px)/.86 var(--display); letter-spacing: -.045em;
+    text-wrap: balance; text-shadow: 4px 4px 0 var(--ink);
+  }
+  .lede { max-width: 34ch; margin: 18px 0 0; font-size: 17px; line-height: 1.45; color: #e8ebff; }
+  .note {
+    margin: 18px 0 0; padding: 12px 14px; max-width: 46ch; border-radius: 12px;
+    background: var(--field-deep); color: #dfe3ff; font-size: 14px; line-height: 1.45;
+  }
+  .note[hidden] { display: none; }
+
+  .games { list-style: none; margin: 0; padding: 0; display: grid; gap: 22px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); }
+  .game {
+    display: flex; flex-direction: column; min-width: 0;
+    background: var(--card); border: 3px solid var(--ink); border-radius: 22px;
+    box-shadow: 6px 6px 0 var(--ink); overflow: hidden;
+  }
+  .shots {
+    display: flex; gap: 0; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none;
+    background: var(--tint, #222); border-bottom: 3px solid var(--ink); aspect-ratio: 4 / 5;
+  }
+  .shots::-webkit-scrollbar { display: none; }
+  .shots img { flex: 0 0 100%; width: 100%; height: 100%; object-fit: cover; object-position: center top; scroll-snap-align: center; display: block; }
+  .dots { display: flex; gap: 6px; justify-content: center; padding: 10px 0 0; }
+  .dots button { width: 22px; height: 22px; padding: 0; border: 0; background: none; cursor: pointer; display: grid; place-items: center; }
+  .dots button::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: #c9ccd6; transition: transform .15s, background .15s; }
+  .dots button[aria-current="true"]::before { background: var(--ink); transform: scale(1.35); }
+  .info { display: flex; flex-direction: column; gap: 10px; padding: 12px 18px 18px; flex: 1; }
+  .num { font: 800 12px/1 var(--display); letter-spacing: .14em; color: var(--muted); }
+  h2 { margin: 0; font: 900 30px/1 var(--display); letter-spacing: -.03em; text-wrap: balance; }
+  .pitch { margin: 0; font-size: 15px; line-height: 1.45; color: #2a2e3d; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 2px 0 6px; padding: 0; list-style: none; }
+  .chips li { padding: 5px 10px; border: 2px solid var(--ink); border-radius: 999px; font: 700 12px/1 var(--display); background: var(--chip, #fff); }
+  .play {
+    margin-top: auto; display: flex; align-items: center; justify-content: center; gap: 10px; min-height: 52px;
+    border: 3px solid var(--ink); border-radius: 14px; background: var(--pop); color: var(--ink);
+    font: 900 18px/1 var(--display); text-decoration: none; cursor: pointer;
+    box-shadow: 0 4px 0 var(--ink); transition: transform .08s, box-shadow .08s; touch-action: manipulation;
+  }
+  .play:active { transform: translateY(4px); box-shadow: 0 0 0 var(--ink); }
+  .play:focus-visible, .dots button:focus-visible, .close:focus-visible { outline: 3px solid #fff; outline-offset: 3px; }
+  .play svg { width: 16px; height: 16px; }
+  footer { color: #cfd4ff; font-size: 13px; line-height: 1.5; padding: 30px 4px 0; max-width: 60ch; }
+  footer a { color: #fff; }
+
+  /* Preview build only: games open in a frame over the page. */
+  .stage { position: fixed; inset: 0; z-index: 10; background: #05060c; display: flex; flex-direction: column; }
+  .stage[hidden] { display: none; }
+  .stage iframe { flex: 1; width: 100%; border: 0; background: #000; min-height: 0; }
+  .close {
+    position: absolute; z-index: 2; top: max(8px, env(safe-area-inset-top)); left: 50%; transform: translateX(-50%);
+    min-height: 34px; padding: 0 14px; border: 2px solid #fff; border-radius: 999px;
+    background: #0d0f1acc; color: #fff; font: 800 12px/1 var(--display); letter-spacing: .06em; cursor: pointer; opacity: .82;
+  }
+  @media (min-width: 760px) {
+    .stage { align-items: center; justify-content: center; }
+    .stage iframe { flex: none; width: min(430px, 100%); height: min(900px, calc(100% - 70px)); border-radius: 28px; outline: 3px solid #fff3; }
+  }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; scroll-behavior: auto !important; } }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <p class="kicker">One room code, everyone on their phone</p>
+    <h1>Party pack</h1>
+    <p class="lede">Five quick, silly games for a room full of people. One person hosts, the rest join with a five-letter code. No app, no accounts.</p>
+    <p class="note" id="preview-note" hidden>This is a preview: every game is playable here solo against bots. Hosting and joining need the real site, because this frame blocks the peer-to-peer connection.</p>
+  </header>
+  <ul class="games" id="games"></ul>
+  <footer>
+    Phones talk straight to the host's phone over WebRTC, so keep the host's screen on and in the foreground.
+    Some strict networks block direct connections; switching to the same Wi-Fi usually fixes it.
+    <a href="../links/" id="back-link">More games</a>
+  </footer>
+</main>
+<div class="stage" id="stage" hidden>
+  <button class="close" id="close" type="button">Back to the pack</button>
+  <iframe id="frame" title="Game preview" allow="fullscreen; autoplay"></iframe>
+</div>
+<script type="module">
+  const GAMES = /*GAMES*/[]/*END*/;
+  const EMBED = /*EMBED*/false/*END*/; // preview build: open games in a frame, show every screenshot
+
+  const el = (tag, props = {}, ...kids) => {
+    const node = Object.assign(document.createElement(tag), props);
+    node.append(...kids);
+    return node;
+  };
+  const list = document.getElementById('games');
+
+  GAMES.forEach((game, index) => {
+    const shots = el('div', { className: 'shots', tabIndex: 0 });
+    shots.setAttribute('aria-label', `${game.name} screenshots`);
+    shots.style.setProperty('--tint', game.tint);
+    game.shots.forEach((src, i) => shots.append(el('img', { src, alt: `${game.name}: ${game.shotAlt?.[i] ?? 'screenshot'}`, loading: index < 2 && i === 0 ? 'eager' : 'lazy', decoding: 'async' })));
+    const dots = el('div', { className: 'dots' });
+    const go = (i) => shots.scrollTo({ left: i * shots.clientWidth, behavior: 'smooth' });
+    game.shots.forEach((_, i) => {
+      const dot = el('button', { type: 'button', onclick: () => go(i) });
+      dot.setAttribute('aria-label', `Screenshot ${i + 1} of ${game.shots.length}`);
+      dots.append(dot);
+    });
+    const mark = () => {
+      const at = Math.round(shots.scrollLeft / Math.max(1, shots.clientWidth));
+      [...dots.children].forEach((dot, i) => dot.setAttribute('aria-current', String(i === at)));
+    };
+    shots.addEventListener('scroll', mark, { passive: true });
+    shots.addEventListener('keydown', (event) => {
+      const at = Math.round(shots.scrollLeft / Math.max(1, shots.clientWidth));
+      if (event.key === 'ArrowRight') go(Math.min(game.shots.length - 1, at + 1));
+      if (event.key === 'ArrowLeft') go(Math.max(0, at - 1));
+    });
+    mark();
+    if (game.shots.length < 2) dots.hidden = true;
+
+    const play = el('a', { className: 'play', href: `./${game.slug}/index.html` });
+    play.innerHTML = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 1.5v13l11-6.5z" fill="currentColor"/></svg>';
+    play.append(EMBED ? 'Play the preview' : 'Play');
+    if (EMBED) play.addEventListener('click', (event) => { event.preventDefault(); open(game); });
+
+    const chips = el('ul', { className: 'chips' });
+    game.chips.forEach((text) => chips.append(el('li', { textContent: text })));
+    chips.style.setProperty('--chip', game.chip);
+
+    list.append(el('li', { className: 'game' },
+      shots, dots,
+      el('div', { className: 'info' },
+        el('span', { className: 'num', textContent: `GAME ${String(index + 1).padStart(2, '0')}` }),
+        el('h2', { textContent: game.name }),
+        el('p', { className: 'pitch', textContent: game.pitch }),
+        chips, play)));
+  });
+
+  const stage = document.getElementById('stage');
+  const frame = document.getElementById('frame');
+  function open(game) {
+    frame.src = `./${game.slug}/index.html`;
+    frame.title = `${game.name} preview`;
+    stage.hidden = false;
+    document.body.style.overflow = 'hidden';
+  }
+  document.getElementById('close').onclick = () => {
+    stage.hidden = true;
+    frame.src = 'about:blank';
+    document.body.style.overflow = '';
+  };
+  if (EMBED) {
+    document.getElementById('preview-note').hidden = false;
+    document.getElementById('back-link').hidden = true;
+  }
+</script>
+</body>
+</html>

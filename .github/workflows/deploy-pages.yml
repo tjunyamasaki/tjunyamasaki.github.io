@@ -29,6 +29,9 @@ jobs:
       # - name: Test Hollowstead survival and multiplayer
       #   run: node --test hollowstead/tests/*.test.mjs
 
+      - name: Test party pack transport and game rules
+        run: node --test party/*/tests/*.test.mjs
+
       - name: Test deployment versioning
         run: node --test .github/tests/*.test.mjs
 
@@ -61,6 +64,8 @@ jobs:
           cp -r ball-game _site/ball-game
           rm -rf _site/ball-game/tests
           cp -r game-of-life _site/game-of-life
+          cp -r party _site/party
+          rm -rf _site/party/*/tests _site/party/shared/example
           cp -r css _site/css
           cp -r js _site/js
           cp -r assets _site/assets

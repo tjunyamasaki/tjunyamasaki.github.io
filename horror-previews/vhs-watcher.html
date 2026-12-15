@@ -1,0 +1,956 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>LINTEL — analog horror / VHS found-footage creature preview</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
+  body { cursor: crosshair; -webkit-user-select: none; user-select: none; }
+  #out { position: fixed; left: 0; top: 0; width: 100%; height: 100%; display: block; background: #000; }
+  /* invisible hit target sitting over the SOUND label that is drawn into the tape overlay */
+  #mute {
+    position: fixed; margin: 0; padding: 0; border: 0; background: transparent; color: transparent;
+    font-size: 0; cursor: pointer; outline: none; -webkit-tap-highlight-color: transparent;
+  }
+  #mute:focus-visible { outline: 1px dashed rgba(255,255,255,.5); outline-offset: 2px; }
+</style>
+</head>
+<body>
+<canvas id="out"></canvas>
+<button id="mute" type="button" aria-label="Toggle sound">sound</button>
+<script>
+(() => {
+'use strict';
+
+/* =========================================================================
+   LINTEL — a procedural VHS creature study.
+   Pipeline: low-res 2D scene canvas (hallway + creature + burned-in date
+   stamp)  ->  WebGL "tape" pass (YIQ chroma bleed, line jitter, tracking,
+   head-switch noise, dropouts, roll, scanlines, barrel, vignette), with the
+   camcorder OSD composited as a second, stable layer.
+   ========================================================================= */
+
+const TAU = Math.PI * 2;
+const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
+const lerp = (a, b, t) => a + (b - a) * t;
+const ease = t => { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); };
+function rng(seed) { let a = seed >>> 0; return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+
+const out = document.getElementById('out');
+const muteBtn = document.getElementById('mute');
+const params = new URLSearchParams(location.search);
+
+/* ---------- scene buffers ---------- */
+const SH = 480;            // 480 picture lines
+let SW = 640;
+const mk = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; };
+const scene = mk(SW, SH), sx = scene.getContext('2d');
+const layer = mk(SW, SH), lx = layer.getContext('2d');
+const osd = mk(SW * 2, SH * 2), ox = osd.getContext('2d');
+const layerS = mk(8, 8), lsx = layerS.getContext('2d');      // third-res layer: cheap defocus for the close shot
+let bgFullA, bgFullB, bgWarm, warmBox = [0, 0, 1, 1], doorBox = [0, 0, 1, 1];
+const HAS_FILTER = typeof sx.filter === 'string';
+
+/* ---------- world ---------- */
+const cam = { x: 0.10, y: 1.28, f: 456, cx: 320, cy: 226 };
+const HALL = { hw: 0.85, H: 2.45, zf: 7.0, zn: 0.3, door: { x0: -0.52, x1: 0.38, h: 2.05 } };
+const LDOOR = { z0: 2.3, z1: 3.15, gap: 2.62, h: 2.03 };
+const P = (x, y, z) => { const s = cam.f / z; return [cam.cx + (x - cam.x) * s, cam.cy - (y - cam.y) * s]; };
+const ZOOM = 1.045;
+
+function poly(c, pts, fill) {
+  c.beginPath(); c.moveTo(pts[0][0], pts[0][1]);
+  for (let i = 1; i < pts.length; i++) c.lineTo(pts[i][0], pts[i][1]);
+  c.closePath(); if (fill) { c.fillStyle = fill; c.fill(); }
+}
+const wallQuad = (x, z0, z1, y0, y1) => [P(x, y0, z0), P(x, y0, z1), P(x, y1, z1), P(x, y1, z0)];
+const rgb = (a, k = 1) => `rgb(${clamp(a[0] * 255 * k, 0, 255) | 0},${clamp(a[1] * 255 * k, 0, 255) | 0},${clamp(a[2] * 255 * k, 0, 255) | 0})`;
+const mul3 = (a, b) => [a[0] * b[0], a[1] * b[1], a[2] * b[2]];
+
+/* Light at depth z for a surface: dim ambient + warm spill from the left
+   door (z~3) + cold moonlight leaking through the far doorway (z~7). */
+function lightAt(z, surf, o) {
+  const amb = 0.19;
+  const wk = o.warm ? ({ R: 1.0, F: 0.72, C: 0.42, L: 0.22, W: 0.08 })[surf] * Math.exp(-Math.pow((z - 3.0) / 1.35, 2)) : 0;
+  const ck = (o.farOpen ? 1 : 0.1) * ({ R: 0.55, L: 0.55, F: 1.0, C: 0.6, W: 0 })[surf] * 0.24 * Math.exp(-Math.pow((z - 7.4) / 1.7, 2));
+  return [amb * 0.84 + wk * 0.58 + ck * 0.55, amb * 0.9 + wk * 0.38 + ck * 0.70, amb * 1.06 + wk * 0.18 + ck * 0.88];
+}
+const ZS = [0.3, 0.6, 0.9, 1.3, 1.7, 2.1, 2.5, 3, 3.5, 4, 4.5, 5, 5.5, 6, 6.5, 7];
+
+function wallBand(c, s, y0, y1, alb, o, k = 1) {
+  const x = s * HALL.hw, surf = s < 0 ? 'L' : 'R';
+  const xa = P(x, 0, HALL.zn)[0], xb = P(x, 0, HALL.zf)[0];
+  const g = c.createLinearGradient(xa, 0, xb, 0);
+  for (const z of ZS) g.addColorStop(clamp((P(x, 0, z)[0] - xa) / (xb - xa), 0, 1), rgb(mul3(lightAt(z, surf, o), alb), k));
+  poly(c, wallQuad(x, HALL.zn, HALL.zf, y0, y1), g);
+}
+function planeBand(c, y, surf, alb, o) {
+  const ya = P(0, y, HALL.zn)[1], yb = P(0, y, HALL.zf)[1];
+  const g = c.createLinearGradient(0, ya, 0, yb);
+  for (const z of ZS) g.addColorStop(clamp((P(0, y, z)[1] - ya) / (yb - ya), 0, 1), rgb(mul3(lightAt(z, surf, o), alb)));
+  const hw = HALL.hw;
+  poly(c, [P(-hw, y, HALL.zn), P(hw, y, HALL.zn), P(hw, y, HALL.zf), P(-hw, y, HALL.zf)], g);
+}
+
+/* --- the room beyond the far doorway: a curtained window, nothing else --- */
+function drawBack(c) {
+  c.fillStyle = '#020304'; c.fillRect(0, 0, SW, SH);
+  const rz = 9.6;
+  poly(c, [P(-2.4, 0, rz), P(2.4, 0, rz), P(2.4, 2.8, rz), P(-2.4, 2.8, rz)], 'rgb(11,14,19)');
+  // room floor
+  { const a = P(0, 0, 7)[1], b = P(0, 0, rz)[1]; const g = c.createLinearGradient(0, a, 0, b);
+    g.addColorStop(0, 'rgb(20,25,30)'); g.addColorStop(1, 'rgb(13,16,20)');
+    poly(c, [P(-2.4, 0, 7), P(2.4, 0, 7), P(2.4, 0, rz), P(-2.4, 0, rz)], g); }
+  // window (sheer curtain, moonlit)
+  const wx0 = -0.66, wx1 = 0.66, wy0 = 0.70, wy1 = 2.5;
+  const a = P(wx0, wy1, rz), b = P(wx1, wy0, rz);
+  const ww = b[0] - a[0], wh = b[1] - a[1];
+  const g = c.createLinearGradient(0, a[1], 0, b[1]);
+  g.addColorStop(0, 'rgb(72,90,108)'); g.addColorStop(0.55, 'rgb(104,122,136)'); g.addColorStop(1, 'rgb(84,100,112)');
+  c.fillStyle = g; c.fillRect(a[0], a[1], ww, wh);
+  const r = rng(77);
+  for (let i = 0; i < 26; i++) {       // curtain folds
+    const fx = a[0] + r() * ww, fw = 0.6 + r() * 2.2;
+    c.fillStyle = r() < 0.55 ? `rgba(8,12,18,${0.10 + r() * 0.2})` : `rgba(190,205,215,${0.05 + r() * 0.1})`;
+    c.fillRect(fx, a[1], fw, wh);
+  }
+  c.fillStyle = 'rgba(10,14,20,0.42)';   // glazing bars, softened by the curtain
+  c.fillRect(a[0] + ww * 0.5 - 0.8, a[1], 1.6, wh);
+  c.fillRect(a[0], a[1] + wh * 0.42, ww, 1.4);
+  c.fillRect(a[0], a[1] + wh * 0.74, ww, 1.4);
+  // heavy drapes either side
+  c.fillStyle = 'rgb(7,9,12)';
+  c.beginPath(); c.moveTo(a[0] - 3, a[1]); c.lineTo(a[0] + ww * 0.13, a[1]); c.quadraticCurveTo(a[0] + ww * 0.20, a[1] + wh * 0.6, a[0] + ww * 0.06, b[1] + 6); c.lineTo(a[0] - 3, b[1] + 6); c.fill();
+  c.beginPath(); c.moveTo(b[0] + 3, a[1]); c.lineTo(b[0] - ww * 0.10, a[1]); c.quadraticCurveTo(b[0] - ww * 0.17, a[1] + wh * 0.6, b[0] - ww * 0.04, b[1] + 6); c.lineTo(b[0] + 3, b[1] + 6); c.fill();
+  // glow + reflection on the floorboards
+  c.globalCompositeOperation = 'lighter';
+  const hg = c.createRadialGradient(a[0] + ww / 2, a[1] + wh / 2, 4, a[0] + ww / 2, a[1] + wh / 2, wh * 1.3);
+  hg.addColorStop(0, 'rgba(60,76,92,0.42)'); hg.addColorStop(1, 'rgba(0,0,0,0)');
+  c.fillStyle = hg; c.fillRect(a[0] - wh * 1.3, a[1] - wh, ww + wh * 2.6, wh * 3);
+  const f0 = P(0, 0, rz)[1], f1 = P(0, 0, 7)[1];
+  const fg = c.createLinearGradient(0, f0, 0, f1);
+  fg.addColorStop(0, 'rgba(70,86,100,0.55)'); fg.addColorStop(1, 'rgba(60,76,90,0.5)');
+  poly(c, [P(wx0 + 0.1, 0, rz), P(wx1 - 0.1, 0, rz), P(wx1 + 0.15, 0, 7), P(wx0 - 0.1, 0, 7)], fg);
+  c.globalCompositeOperation = 'source-over';
+}
+
+/* --- the hallway itself; the far doorway is left transparent --- */
+function drawFront(c, o) {
+  const { hw, H, zf, zn } = HALL, d = HALL.door, r = rng(1234);
+  planeBand(c, H, 'C', [0.52, 0.52, 0.47], o);
+  planeBand(c, 0, 'F', [0.42, 0.30, 0.19], o);
+  // floorboards
+  c.lineWidth = 1;
+  for (let x = -hw + 0.07; x < hw; x += 0.142) {
+    const a = P(x, 0, zn), b = P(x, 0, zf);
+    c.strokeStyle = `rgba(0,0,0,${0.22 + r() * 0.2})`; c.beginPath(); c.moveTo(a[0], a[1]); c.lineTo(b[0], b[1]); c.stroke();
+    for (let k = 0; k < 3; k++) { const z = 0.8 + r() * 5.5; const p0 = P(x, 0, z), p1 = P(x + 0.142, 0, z); c.strokeStyle = 'rgba(0,0,0,0.22)'; c.beginPath(); c.moveTo(p0[0], p0[1]); c.lineTo(p1[0], p1[1]); c.stroke(); }
+  }
+  for (const s of [-1, 1]) {
+    wallBand(c, s, 0.96, H, [0.60, 0.55, 0.43], o);          // wallpaper
+    for (let z = 0.45; z < zf; z += 0.2) {                    // faded stripe
+      const a = P(s * hw, 0.99, z), b = P(s * hw, H, z);
+      c.strokeStyle = 'rgba(0,0,0,0.13)'; c.lineWidth = clamp(18 / (z * z), 0.6, 5);
+      c.beginPath(); c.moveTo(a[0], a[1]); c.lineTo(b[0], b[1]); c.stroke();
+    }
+    wallBand(c, s, 0.0, 0.93, [0.30, 0.24, 0.18], o);         // dado
+    wallBand(c, s, 0.92, 0.99, [0.44, 0.40, 0.33], o);        // rail
+    wallBand(c, s, 0.0, 0.13, [0.40, 0.35, 0.29], o);         // skirting
+    wallBand(c, s, H - 0.06, H, [0.34, 0.33, 0.30], o);       // picture rail shadow
+  }
+  // far wall with door hole
+  const lf = lightAt(zf, 'W', o);
+  const far = (y0, y1, alb, cut) => {
+    c.beginPath();
+    const A = P(-hw, y0, zf), B = P(hw, y1, zf);
+    c.rect(A[0], B[1], B[0] - A[0], A[1] - B[1]);
+    if (cut) { const a = P(d.x0, Math.max(y0, 0), zf), b = P(d.x1, Math.min(y1, d.h), zf); c.rect(a[0], b[1], b[0] - a[0], a[1] - b[1]); }
+    c.fillStyle = rgb(mul3(lf, alb)); c.fill('evenodd');
+  };
+  far(0.96, H, [0.50, 0.46, 0.36], true); far(0, 0.96, [0.26, 0.21, 0.16], true);
+  { const a = P(-hw, 0.99, zf), b = P(hw, 0.92, zf); c.fillStyle = rgb(mul3(lf, [0.4, 0.36, 0.3]));
+    const l = P(d.x0, 0, zf)[0], rr = P(d.x1, 0, zf)[0]; c.fillRect(a[0], a[1], l - a[0], b[1] - a[1]); c.fillRect(rr, a[1], b[0] - rr, b[1] - a[1]); }
+  // architrave
+  { const a = P(d.x0, 0, zf), b = P(d.x1, d.h, zf), t = 3.2;
+    c.fillStyle = o.farOpen ? 'rgb(26,29,31)' : 'rgb(17,17,17)';
+    c.fillRect(a[0] - t, b[1] - t, t, a[1] - b[1] + t); c.fillRect(b[0], b[1] - t, t, a[1] - b[1] + t); c.fillRect(a[0] - t, b[1] - t, b[0] - a[0] + 2 * t, t);
+    if (o.farOpen) { c.fillStyle = 'rgba(96,114,130,0.55)'; c.fillRect(a[0] - 0.8, b[1], 0.9, a[1] - b[1]); c.fillRect(b[0] - 0.1, b[1], 0.9, a[1] - b[1]); }
+    else {  // door shut
+      c.fillStyle = 'rgb(15,14,13)'; c.fillRect(a[0], b[1], b[0] - a[0], a[1] - b[1]);
+      c.strokeStyle = 'rgba(0,0,0,0.55)'; c.lineWidth = 1;
+      const w = b[0] - a[0], h = a[1] - b[1];
+      c.strokeRect(a[0] + w * 0.14, b[1] + h * 0.07, w * 0.3, h * 0.4); c.strokeRect(a[0] + w * 0.56, b[1] + h * 0.07, w * 0.3, h * 0.4);
+      c.strokeRect(a[0] + w * 0.14, b[1] + h * 0.55, w * 0.3, h * 0.36); c.strokeRect(a[0] + w * 0.56, b[1] + h * 0.55, w * 0.3, h * 0.36);
+      c.fillStyle = 'rgb(46,42,34)'; c.fillRect(a[0] + w * 0.08, b[1] + h * 0.5, 2, 2);
+      c.fillStyle = 'rgb(92,110,126)'; c.fillRect(a[0] + 1, a[1] - 1.8, w - 2, 1.8);       // the room light is still on behind it
+    } }
+  // left door (ajar, lamp on behind it)
+  poly(c, wallQuad(-hw, LDOOR.z0 - 0.09, LDOOR.z1 + 0.08, 0, LDOOR.h + 0.08), rgb(mul3(lightAt(2.7, 'L', o), [0.5, 0.45, 0.36])));
+  if (o.warm) {
+    const q = wallQuad(-hw, LDOOR.z0, LDOOR.gap, 0, LDOOR.h);
+    const g = c.createLinearGradient(0, q[3][1], 0, q[0][1]);
+    g.addColorStop(0, 'rgb(70,44,18)'); g.addColorStop(0.42, 'rgb(138,96,42)'); g.addColorStop(0.62, 'rgb(150,106,46)'); g.addColorStop(1, 'rgb(78,50,20)');
+    poly(c, q, g);
+    poly(c, wallQuad(-hw, LDOOR.gap, LDOOR.z1, 0, LDOOR.h), 'rgb(40,30,20)');
+    poly(c, wallQuad(-hw, LDOOR.gap + 0.09, LDOOR.z1 - 0.09, 1.05, LDOOR.h - 0.14), 'rgb(30,22,15)');
+    poly(c, wallQuad(-hw, LDOOR.gap + 0.09, LDOOR.z1 - 0.09, 0.16, 0.92), 'rgb(30,22,15)');
+    const e0 = P(-hw, 0, LDOOR.gap), e1 = P(-hw, LDOOR.h, LDOOR.gap);
+    c.strokeStyle = 'rgba(190,140,72,0.7)'; c.lineWidth = 1.4; c.beginPath(); c.moveTo(e0[0], e0[1]); c.lineTo(e1[0], e1[1]); c.stroke();
+  } else {
+    poly(c, wallQuad(-hw, LDOOR.z0, LDOOR.z1, 0, LDOOR.h), 'rgb(4,4,5)');   // now standing wide open, dark
+  }
+  // right door (shut)
+  poly(c, wallQuad(hw, 4.6, 5.6, 0, 2.1), rgb(mul3(lightAt(5, 'R', o), [0.42, 0.38, 0.3])));
+  poly(c, wallQuad(hw, 4.68, 5.52, 0, 2.03), rgb(mul3(lightAt(5, 'R', o), [0.25, 0.2, 0.15])));
+  // picture frames
+  const frame = (s, z0, z1, y0, y1, tone) => {
+    const L = lightAt((z0 + z1) / 2, s < 0 ? 'L' : 'R', o);
+    poly(c, wallQuad(s * hw, z0, z1, y0, y1), rgb(mul3(L, [0.16, 0.12, 0.09])));
+    const m = (z1 - z0) * 0.12;
+    poly(c, wallQuad(s * hw, z0 + m, z1 - m, y0 + 0.06, y1 - 0.06), rgb(mul3(L, tone)));
+    poly(c, wallQuad(s * hw, z0 + m * 2.4, z1 - m * 2.4, y0 + 0.14, y1 - 0.14), rgb(mul3(L, [tone[0] * 0.45, tone[1] * 0.45, tone[2] * 0.5])));
+  };
+  frame(1, 1.42, 2.02, 1.22, 1.86, [0.62, 0.6, 0.52]);
+  frame(1, 3.72, 4.12, 1.32, 1.8, [0.56, 0.54, 0.5]);
+  frame(-1, 1.1, 1.62, 1.3, 1.84, [0.58, 0.56, 0.5]);
+  frame(-1, 4.3, 4.9, 1.28, 1.76, [0.6, 0.58, 0.52]);
+  // light switch by the left door
+  poly(c, wallQuad(-hw, 3.36, 3.44, 1.22, 1.34), rgb(mul3(lightAt(3.4, 'L', o), [0.8, 0.78, 0.7])));
+  // ceiling: dead pendant fitting + smoke alarm
+  { const p = P(0.02, H, 4.7), s = cam.f / 4.7;
+    c.fillStyle = 'rgb(9,9,9)'; c.fillRect(p[0] - 0.6, p[1], 1.2, 0.28 * s);
+    c.fillStyle = 'rgb(30,29,26)'; c.beginPath(); c.moveTo(p[0] - 0.17 * s, p[1] + 0.42 * s); c.lineTo(p[0] - 0.07 * s, p[1] + 0.26 * s); c.lineTo(p[0] + 0.07 * s, p[1] + 0.26 * s); c.lineTo(p[0] + 0.17 * s, p[1] + 0.42 * s); c.fill();
+    const q = P(0.28, H, 3.5), t = cam.f / 3.5;
+    c.fillStyle = 'rgb(44,43,39)'; c.beginPath(); c.ellipse(q[0], q[1] + 0.012 * t, 0.07 * t, 0.022 * t, 0, 0, TAU); c.fill(); }
+  // corner seams
+  c.strokeStyle = 'rgba(0,0,0,0.45)'; c.lineWidth = 1.2;
+  for (const s of [-1, 1]) for (const y of [0, H]) { const a = P(s * hw, y, zn), b = P(s * hw, y, zf); c.beginPath(); c.moveTo(a[0], a[1]); c.lineTo(b[0], b[1]); c.stroke(); }
+  // moonlight spilling out of the far room across the boards
+  if (o.farOpen) {
+    c.globalCompositeOperation = 'lighter';
+    const y0 = P(0, 0, zf)[1], y1 = P(0, 0, 3.4)[1];
+    const g = c.createLinearGradient(0, y0, 0, y1);
+    g.addColorStop(0, 'rgba(64,82,98,0.62)'); g.addColorStop(0.35, 'rgba(46,60,74,0.3)'); g.addColorStop(1, 'rgba(0,0,0,0)');
+    if (HAS_FILTER) c.filter = 'blur(1.5px)';
+    poly(c, [P(d.x0, 0, zf), P(d.x1, 0, zf), P(d.x1 + 0.42, 0, 3.4), P(d.x0 - 0.32, 0, 3.4)], g);
+    c.filter = 'none'; c.globalCompositeOperation = 'source-over';
+  }
+}
+
+/* --- additive lamp light: a slab on the right wall + wedge on the floor --- */
+function drawWarm(c) {
+  c.clearRect(0, 0, SW, SH);
+  const hw = HALL.hw;
+  if (HAS_FILTER) c.filter = 'blur(3px)';
+  const q = wallQuad(hw, 2.70, 3.46, 0, 2.3);
+  let g = c.createLinearGradient(0, q[3][1], 0, q[0][1]);
+  g.addColorStop(0, 'rgba(60,38,14,0.0)'); g.addColorStop(0.3, 'rgba(96,64,28,0.8)'); g.addColorStop(0.62, 'rgba(108,72,32,0.85)'); g.addColorStop(1, 'rgba(72,46,18,0.65)');
+  poly(c, q, g);
+  const f = [P(-hw, 0, 2.3), P(-hw, 0, 2.62), P(hw, 0, 3.46), P(hw, 0, 2.70)];
+  g = c.createLinearGradient(f[0][0], 0, f[3][0], 0);
+  g.addColorStop(0, 'rgba(100,66,28,0.8)'); g.addColorStop(1, 'rgba(62,40,18,0.55)');
+  poly(c, f, g);
+  c.filter = 'none';
+  const p = P(-hw, 1.0, 2.46);
+  g = c.createRadialGradient(p[0], p[1], 2, p[0], p[1], 150);
+  g.addColorStop(0, 'rgba(96,62,26,0.5)'); g.addColorStop(1, 'rgba(0,0,0,0)');
+  c.fillStyle = g; c.fillRect(p[0] - 150, p[1] - 150, 300, 300);
+}
+
+function buildBackgrounds() {
+  cam.f = SH * 0.95; cam.cx = SW * 0.535; cam.cy = SH * 0.47;
+  const bgBack = mk(SW, SH); drawBack(bgBack.getContext('2d'));
+  bgWarm = mk(SW, SH); drawWarm(bgWarm.getContext('2d'));
+  const full = (o) => { const f = mk(SW, SH), c = f.getContext('2d'), fr = mk(SW, SH); drawFront(fr.getContext('2d'), o);
+    c.drawImage(bgBack, 0, 0); c.drawImage(fr, 0, 0);
+    if (o.warm) { c.globalCompositeOperation = 'lighter'; c.globalAlpha = WARM0; c.drawImage(bgWarm, 0, 0); }
+    return f; };
+  bgFullA = full({ warm: true, farOpen: true }); bgFullB = full({ warm: false, farOpen: false });
+  const d = HALL.door, a = P(d.x0, d.h, HALL.zf), b = P(d.x1, 0, HALL.zf);
+  doorBox = [a[0], a[1], b[0] - a[0], b[1] - a[1]];
+  const wx0 = Math.max(0, Math.floor(P(-HALL.hw, 0, 2.3)[0] - 150)), wx1 = Math.min(SW, Math.ceil(P(HALL.hw, 0, 2.7)[0] + 8));
+  warmBox = [wx0, 0, Math.max(1, wx1 - wx0), SH];
+  layerS.width = Math.ceil(SW / 3); layerS.height = Math.ceil(SH / 3);
+}
+const WARM0 = 0.8;
+
+/* =========================================================================
+   THE CREATURE
+   Too tall for the house, so the neck is kept folded and the head lies on
+   its side under whatever is above it. Arms have two elbows each and reach
+   the floor. All of it is a flat silhouette built from a tiny skeleton.
+   Angles: limbs measured from straight-down, positive = outward.
+           neck measured from straight-up, bending toward side `nd`.
+   ========================================================================= */
+const BASE = {
+  hipY: 1.24, hipW: 0.19, shY: 2.0, shW: 0.38, lean: 0, shTilt: 0.025,
+  neck: [0.3, 0.9, 1.4], neckW: null, neckLen: 0.5, nd: -1, neckRise: 0, head: null,
+  armL: [0.14, -0.22, 0.08, 0.0], armR: [0.11, -0.17, 0.06, 0.0],
+  legL: [0.03, 0], legR: [0.03, 0], hump: 0
+};
+const ARM = [0.50, 0.48, 0.46], HEADL = 0.35;
+
+function solve(p, k) {
+  const J = { pts: [] }, push = pt => (J.pts.push(pt), pt);
+  const shY = p.shY + k.breath * 0.016, lean = p.lean + k.sway * 0.012;
+  J.lean = lean; J.shY = shY; J.hipY = p.hipY; J.hump = p.hump;
+  J.legs = []; J.arms = [];
+  for (const s of [-1, 1]) {
+    // leg
+    const la = s < 0 ? p.legL : p.legR, hip = push([s * p.hipW / 2, p.hipY]);
+    const th = p.hipY * 0.52, a1 = la[0], a2 = la[0] + la[1];
+    const knee = push([hip[0] + s * Math.sin(a1) * th, hip[1] - Math.cos(a1) * th]);
+    const L = knee[1] / Math.cos(a2);
+    const foot = push([knee[0] + s * Math.sin(a2) * L, 0]);
+    J.legs.push({ s, pts: [hip, knee, foot] });
+    // arm (three long segments, two elbows)
+    const aa = s < 0 ? p.armL : p.armR;
+    let pt = push([lean + s * p.shW / 2, shY - s * p.shTilt]);
+    const arm = [pt];
+    for (let i = 0; i < 3; i++) {
+      const a = aa[i] + k.sway * 0.012 * (i + 1) * s + k.breath * 0.01 * (i === 0 ? 1 : 0);
+      pt = push([pt[0] + s * Math.sin(a) * ARM[i], Math.max(0.02, pt[1] - Math.cos(a) * ARM[i])]);
+      arm.push(pt);
+    }
+    const ah = aa[2] + aa[3], dir = a => [s * Math.sin(a), -Math.cos(a)];
+    const fl = y => Math.max(0.012, y);
+    const palm = push([pt[0] + dir(ah)[0] * 0.11, fl(pt[1] + dir(ah)[1] * 0.11)]);
+    const fingers = [];
+    for (let i = 0; i < 4; i++) {
+      const cu = k.twitch[(s < 0 ? 0 : 4) + i];
+      const f1 = ah + (i - 1.5) * 0.15 + cu * 0.35, f2 = f1 - 0.26 - cu * 0.9;
+      const b = [palm[0] + s * (i - 1.5) * 0.014, palm[1]];
+      const m = [b[0] + dir(f1)[0] * 0.14, fl(b[1] + dir(f1)[1] * 0.14)];
+      const e = push([m[0] + dir(f2)[0] * 0.125, fl(m[1] + dir(f2)[1] * 0.125)]);
+      fingers.push([b, m, e]);
+    }
+    const ta = ah - 0.8, tb = [pt[0] + dir(ah)[0] * 0.03, pt[1] + dir(ah)[1] * 0.03];
+    const tm = [tb[0] + dir(ta)[0] * 0.075, fl(tb[1] + dir(ta)[1] * 0.075)];
+    fingers.push([tb, tm, [tm[0] + dir(ta + 0.35)[0] * 0.06, fl(tm[1] + dir(ta + 0.35)[1] * 0.06)]]);
+    J.arms.push({ s, pts: arm, palm, fingers });
+  }
+  // neck + head
+  J.neck = [];
+  if (p.head) {
+    const c = push([lean + p.head.x + k.look[0] * 0.012, p.head.y + k.breath * 0.01]);
+    const t = (p.head.tilt || 0) + k.look[0] * 0.05 + k.stare * 0.16;
+    J.head = { c, tip: push([c[0] + Math.sin(t) * HEADL / 2, c[1] + Math.cos(t) * HEADL / 2]) };
+  } else {
+    let pt = push([lean, shY + 0.02 + p.neckRise]); J.neck.push(pt);
+    const n = p.neck.length; let a = 0;
+    for (let i = 0; i < n; i++) {
+      a = p.neck[i] + k.sway * 0.022 * (i + 1) / n * (p.neckLen > 1 ? 2.2 : 1) - k.stare * 0.2 * (i + 1) / n + k.look[0] * p.nd * 0.05 * (i + 1) / n;
+      const sl = p.neckLen * (p.neckW ? p.neckW[i] : 1 / n);
+      pt = push([pt[0] + p.nd * Math.sin(a) * sl, pt[1] + Math.cos(a) * sl]); J.neck.push(pt);
+    }
+    const d = [p.nd * Math.sin(a), Math.cos(a)];
+    const c = push([pt[0] + d[0] * HEADL * 0.4, pt[1] + d[1] * HEADL * 0.4]);
+    J.head = { c, tip: push([c[0] + d[0] * HEADL / 2, c[1] + d[1] * HEADL / 2]) };
+  }
+  return J;
+}
+
+function drawBody(c, J, pr, sc, col) {
+  c.fillStyle = col; c.strokeStyle = col; c.lineCap = 'round'; c.lineJoin = 'round';
+  const W = w => Math.max(1.15, w * sc);
+  const seg = (a, b, w) => { const A = pr(a), B = pr(b); c.lineWidth = W(w); c.beginPath(); c.moveTo(A[0], A[1]); c.lineTo(B[0], B[1]); c.stroke(); };
+  const knob = (a, r) => { const A = pr(a); c.beginPath(); c.arc(A[0], A[1], Math.max(0.7, r * sc), 0, TAU); c.fill(); };
+  for (const L of J.legs) {
+    seg(L.pts[0], L.pts[1], 0.086); seg(L.pts[1], L.pts[2], 0.060); knob(L.pts[1], 0.054);
+    const F = pr([L.pts[2][0] + L.s * 0.03, 0.03]);
+    c.beginPath(); c.ellipse(F[0], F[1], 0.08 * sc, Math.max(1, 0.034 * sc), 0, 0, TAU); c.fill();
+  }
+  // torso: narrow shoulders, a ribcage, almost no waist
+  const l = J.lean, sy = J.shY, hy = J.hipY, shL = J.arms[0].pts[0], shR = J.arms[1].pts[0];
+  const T = [shL, [l - 0.07, sy + 0.055], [l + 0.07, sy + 0.055], shR,
+    [l * 0.8 + 0.155, lerp(hy, sy, 0.62)], [l * 0.4 + 0.07, lerp(hy, sy, 0.28)], [0.115, hy + 0.02], [0.07, hy - 0.07],
+    [-0.07, hy - 0.07], [-0.115, hy + 0.02], [l * 0.4 - 0.07, lerp(hy, sy, 0.28)], [l * 0.8 - 0.155, lerp(hy, sy, 0.62)]].map(pr);
+  c.beginPath(); c.moveTo(T[0][0], T[0][1]); for (let i = 1; i < T.length; i++) c.lineTo(T[i][0], T[i][1]); c.closePath();
+  c.lineWidth = W(0.035); c.fill(); c.stroke();
+  if (J.hump) { const a = pr([shL[0] - 0.02, shL[1]]), b = pr([shR[0] + 0.02, shR[1]]), m = pr([l, sy + 0.2]); c.beginPath(); c.moveTo(a[0], a[1]); c.quadraticCurveTo(m[0], m[1], b[0], b[1]); c.closePath(); c.fill(); }
+  for (const A of J.arms) {
+    seg(A.pts[0], A.pts[1], 0.058); seg(A.pts[1], A.pts[2], 0.048); seg(A.pts[2], A.pts[3], 0.040);
+    knob(A.pts[0], 0.05); knob(A.pts[1], 0.043); knob(A.pts[2], 0.038);
+    seg(A.pts[3], A.palm, 0.05);
+    for (const f of A.fingers) { seg(f[0], f[1], 0.018); seg(f[1], f[2], 0.014); }
+  }
+  if (J.neck.length) {
+    const nn = J.neck.length, long = nn > 5;
+    for (let i = 0; i < nn; i++) {            // thick at the root, ropey toward the skull
+      const w = long ? 0.062 : lerp(0.092, 0.064, i / (nn - 1));
+      seg(J.neck[i], i < nn - 1 ? J.neck[i + 1] : J.head.c, w);
+      if (i) knob(J.neck[i], w * 0.5 + 0.013);                              // too many vertebrae
+    }
+  }
+  const hc = pr(J.head.c), ht = pr(J.head.tip), dx = ht[0] - hc[0], dy = ht[1] - hc[1], hl = Math.hypot(dx, dy);
+  const ux = dx / (hl || 1), uy = dy / (hl || 1), rot = Math.atan2(dy, dx) - Math.PI / 2;
+  c.beginPath(); c.ellipse(hc[0] + ux * hl * 0.2, hc[1] + uy * hl * 0.2, Math.max(1, hl * 0.6), Math.max(1.2, hl * 0.8), rot, 0, TAU); c.fill();
+  c.beginPath(); c.ellipse(hc[0] - ux * hl * 0.32, hc[1] - uy * hl * 0.32, Math.max(0.8, hl * 0.42), Math.max(1, hl * 0.7), rot, 0, TAU); c.fill();
+}
+
+/* ---------- beats: what the tape shows, in order ---------- */
+const BEATS = [
+  { st: 0, v: 0, dur: 4.4, tr: 'major' },   // empty hall. fingers on the far door frame, too high up
+  { st: 0, v: 1, dur: 4.8, tr: 'minor' },   // a head leans into the doorway, sideways
+  { st: 1, v: 0, dur: 5.6, tr: 'major' },   // standing in the doorway, folded under the lintel
+  { st: 1, v: 1, dur: 4.6, tr: 'micro' },   // ...head is now on the other side
+  { st: 2, v: 0, dur: 5.4, tr: 'major' },   // in the hall
+  { st: 2, v: 1, dur: 4.8, tr: 'minor' },   // one elbow raised above the shoulder
+  { st: 3, v: 0, dur: 5.4, tr: 'major' },   // in the lamp light
+  { st: 3, v: 1, dur: 6.2, tr: 'minor' },   // bent down to lens height
+  { st: 4, v: 0, dur: 8.5, tr: 'major' },   // at the tripod. the neck was never short
+  { st: 5, v: 0, dur: 5.2, tr: 'loss' }     // 41 minutes later
+];
+
+function getPose(b, bt) {
+  const p = Object.assign({}, BASE), o = { p, z: 7.2, x: 0, vis: true, rim: null, blur: 0, face: 0, fingersOnJamb: false, glint: 0.3 };
+  // the neck is kept folded up on one shoulder, so the head lies on its side
+  const FOLD = [0.2, 0.3, 0.5], fold = (nd, droop) => { p.neck = [-1.0, 0.3, droop]; p.neckW = FOLD; p.neckLen = 0.24; p.nd = nd; };
+  switch (b.st * 10 + b.v) {
+    case 0: o.vis = false; o.fingersOnJamb = true; break;
+    case 1: o.z = 7.34; o.x = 0.83; p.shY = 1.74; p.hipY = 1.2; p.neck = [1.25, 1.5, 1.68]; p.neckLen = 0.45; p.nd = -1; o.fingersOnJamb = true; o.glint = 0.4; break;
+    case 10: o.z = 7.22; o.x = 0.04; p.hipY = 1.2; p.shY = 1.84; p.lean = 0.03; fold(-1, 1.7);
+      p.armL = [0.24, -0.3, 0.08, 0]; p.armR = [0.2, -0.24, 0.08, 0]; break;
+    case 11: o.z = 7.1; o.x = -0.17; p.hipY = 1.2; p.shY = 1.85; p.lean = -0.035; fold(1, 1.76);
+      p.armL = [0.2, -0.2, 0.05, 0]; p.armR = [0.28, -0.36, 0.1, 0]; break;
+    case 20: o.z = 5.35; o.x = -0.30; p.hipY = 1.36; p.shY = 2.21; fold(1, 1.7);
+      p.armL = [0.26, -0.32, 0.08, 0]; p.armR = [0.2, -0.24, 0.08, 0];
+      o.rim = { col: 'rgb(30,38,46)', dx: -1.1, dy: 0 }; break;
+    case 21: o.z = 4.9; o.x = -0.22; p.hipY = 1.36; p.shY = 2.2; p.lean = 0.03; fold(-1, 1.78);
+      p.armR = [2.02, -0.12, 0.2, 0]; p.armL = [0.26, -0.34, 0.1, 0];
+      o.rim = { col: 'rgb(30,38,46)', dx: -1.2, dy: 0 }; break;
+    case 30: o.z = 3.0; o.x = 0.32; p.hipY = 1.36; p.shY = 2.21; p.lean = -0.02; fold(-1, 1.72);
+      p.armL = [0.3, -0.4, 0.12, 0]; p.armR = [0.22, -0.28, 0.08, 0];
+      o.rim = { col: 'rgb(74,48,22)', dx: 1.7, dy: -0.3 }; break;
+    case 31: o.z = 2.72; o.x = 0.2; p.hipY = 1.2; p.shY = 1.42; p.shW = 0.46; p.hump = 1; p.head = { x: 0.01, y: 1.13, tilt: 0.08 };
+      p.armL = [0.86, -0.44, 0.12, 1.0]; p.armR = [0.74, -0.36, 0.08, 1.0]; p.legL = [0.2, -0.24]; p.legR = [0.16, -0.2];
+      o.rim = { col: 'rgb(74,48,22)', dx: 1.8, dy: -0.3 }; o.face = 1.3; o.glint = 0.6; break;
+    case 40: o.z = 1.22; o.x = 0.80; p.hipY = 1.3; p.shY = 2.15; p.neck = [0.9, 1.7, 2.4, 2.8, 2.9, 2.96]; p.neckLen = 1.42; p.nd = -1;
+      p.neckRise = (1 - ease((bt - 1.2) / 4.2)) * 1.05;
+      p.armL = [0.07, -0.08, 0.04, 0]; p.armR = [0.06, -0.08, 0.04, 0];
+      o.rim = { col: 'rgb(70,46,22)', dx: 2.4, dy: 0 }; o.blur = 2.2; o.face = 0.8; o.glint = 0.6; break;
+    default: o.vis = false;
+  }
+  return o;
+}
+
+/* ---------- state ---------- */
+const S = {
+  T: 0, frame: 0, beat: 0, bt: 0, mode: 'play', rew: 0, tape: 0, tapeAtRew: 0,
+  glitch: null, nextAmbient: 3, hold: false,
+  still: 1, stare: 0, stareT: 0, look: [0, 0], watched: false, bbox: null, headScr: null,
+  camRoll: -0.012, camDx: 0, camDy: 0, osdKey: '', audioOn: false, audioEver: false
+};
+const ptr = { x: 0, y: 0, inside: false, ever: false, leftAt: 0 };
+
+if (params.has('beat')) { S.beat = clamp(parseInt(params.get('beat'), 10) || 0, 0, BEATS.length - 1); S.hold = params.has('hold'); if (params.has('bt')) S.bt = parseFloat(params.get('bt')) || 0; }
+
+function startGlitch(kind, toBeat) {
+  const g = { kind, t: 0, done: false, to: toBeat, seed: Math.random() };
+  if (kind === 'major') { g.dur = 0.52; g.amp = 1; }
+  else if (kind === 'minor') { g.dur = 0.24; g.amp = 0.55; }
+  else if (kind === 'micro') { g.dur = 0.12; g.amp = 0.3; }
+  else if (kind === 'loss') { g.dur = 1.25; g.amp = 1; }
+  else { g.dur = 0.1 + Math.random() * 0.12; g.amp = 0.15 + Math.random() * 0.3; }   // ambient
+  S.glitch = g; audioGlitch(kind);
+}
+function gotoBeat(i) { S.beat = i; S.bt = 0; S.stare = 0; S.stareT = 0; }
+function advance() {
+  if (S.mode !== 'play' || (S.glitch && S.glitch.to != null)) return;
+  if (S.beat >= BEATS.length - 1) { S.mode = 'rew'; S.rew = 0; S.tapeAtRew = S.tape; audioGlitch('rew'); return; }
+  startGlitch(BEATS[S.beat + 1].tr, S.beat + 1);
+}
+
+/* ---------- pointer ---------- */
+function ptrToScene() {
+  const u = ptr.x / innerWidth - 0.5, v = ptr.y / innerHeight - 0.5, r2 = u * u + v * v;
+  const k = (1 + 0.13 * r2 + 0.10 * r2 * r2) * 0.957;
+  return [((u * k + 0.5) * SW - SW / 2 - S.camDx) / ZOOM + SW / 2, ((v * k + 0.5) * SH - SH / 2 - S.camDy) / ZOOM + SH / 2];
+}
+addEventListener('pointermove', e => { if (e.pointerType === 'touch') return; ptr.x = e.clientX; ptr.y = e.clientY; ptr.inside = true; ptr.ever = true; });
+function cameBack(awayMs) { if (awayMs > 1400 && S.mode === 'play' && !S.hold && S.beat < 8 && S.bt > 0.8) advance(); }
+document.documentElement.addEventListener('pointerleave', () => { if (ptr.inside) { ptr.inside = false; ptr.leftAt = performance.now(); } });
+document.documentElement.addEventListener('pointerenter', e => { if (!ptr.inside && ptr.ever && e.pointerType !== 'touch') cameBack(performance.now() - ptr.leftAt); ptr.inside = true; });
+let hiddenAt = 0;
+document.addEventListener('visibilitychange', () => { if (document.hidden) hiddenAt = performance.now(); else if (hiddenAt) cameBack(performance.now() - hiddenAt); });
+
+/* =========================================================================
+   SCENE RENDER
+   ========================================================================= */
+const DARK = '#050506', lbox = [0, 0, 0, 0];
+const twitch = new Float32Array(8);
+
+function renderScene() {
+  const c = sx, b = BEATS[S.beat], after = b.st === 5;
+  const o = getPose(b, S.bt), p = o.p;
+  // (camera roll / nudge is applied in the tape shader, so every blit here is 1:1)
+  c.setTransform(1, 0, 0, 1, 0, 0); c.globalAlpha = 1; c.globalCompositeOperation = 'copy';
+  c.drawImage(after ? bgFullB : bgFullA, 0, 0);
+  c.globalCompositeOperation = 'source-over';
+
+  // idle: quantised to 15fps so the thing moves like dropped frames
+  const tq = Math.floor(S.T * 15) / 15, st = S.still;
+  const breath = Math.sin(tq * TAU / 5.4) * st;
+  const sway = (Math.sin(tq * 0.41) + 0.5 * Math.sin(tq * 0.93 + 1.3)) * 0.66 * st;
+  for (let i = 0; i < 8; i++) { const ph = tq * (0.23 + i * 0.071) + i * 1.9; twitch[i] = Math.pow(Math.max(0, Math.sin(ph)), 60) * st + 0.12 * Math.sin(tq * 0.6 + i) * st; }
+  const k = { breath, sway, twitch, look: S.look, stare: S.stare };
+
+  let J = null, pr = null, sc = 0;
+  if (o.vis) {
+    sc = cam.f / o.z;
+    const base = P(o.x, 0, o.z);
+    pr = q => [base[0] + q[0] * sc, base[1] - q[1] * sc];
+    J = solve(p, k);
+    // bbox (attention tracking + dirty rect for the silhouette layer)
+    let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+    for (const q of J.pts) { const a = pr(q); x0 = Math.min(x0, a[0]); x1 = Math.max(x1, a[0]); y0 = Math.min(y0, a[1]); y1 = Math.max(y1, a[1]); }
+    S.bbox = [x0 - 22, y0 - 22, x1 + 22, y1 + 22]; S.headScr = pr(J.head.c);
+    const pad = 0.14 * sc + 6;
+    lbox[0] = clamp(Math.floor(x0 - pad), 0, SW); lbox[1] = clamp(Math.floor(y0 - pad), 0, SH);
+    lbox[2] = clamp(Math.ceil(x1 + pad), 0, SW) - lbox[0]; lbox[3] = clamp(Math.ceil(y1 + pad), 0, SH) - lbox[1];
+    const L = o.blur ? lsx : lx, k3 = o.blur ? 1 / 3 : 1;
+    L.setTransform(k3, 0, 0, k3, 0, 0); L.globalCompositeOperation = 'source-over';
+    if (o.blur) L.clearRect(0, 0, SW, SH); else L.clearRect(lbox[0], lbox[1], lbox[2], lbox[3]);
+    if (o.rim) {
+      drawBody(L, J, pr, sc, o.rim.col);
+      L.globalCompositeOperation = 'source-atop';
+      drawBody(L, J, q => { const a = pr(q); return [a[0] + o.rim.dx, a[1] + o.rim.dy]; }, sc, DARK);
+      L.globalCompositeOperation = 'source-over';
+    } else drawBody(L, J, pr, sc, DARK);
+  } else { S.bbox = null; S.headScr = null; }
+  const blitLayer = () => {
+    if (o.blur) { c.imageSmoothingEnabled = true; c.drawImage(layerS, 0, 0, layerS.width, layerS.height, 0, 0, layerS.width * 3, layerS.height * 3); }
+    else if (lbox[2] > 0 && lbox[3] > 0) c.drawImage(layer, lbox[0], lbox[1], lbox[2], lbox[3], lbox[0], lbox[1], lbox[2], lbox[3]);
+  };
+
+  const glints = () => {
+    if (!J) return;
+    const hc = pr(J.head.c), ht = pr(J.head.tip), ax = [(ht[0] - hc[0]), (ht[1] - hc[1])], hl = Math.hypot(ax[0], ax[1]) || 1;
+    const ux = ax[0] / hl, uy = ax[1] / hl, nx = -uy, ny = ux;
+    const a = clamp(o.glint * (0.55 + 0.45 * Math.sin(S.T * 1.7)) + S.stare * 0.5 + (S.watched ? 0.35 : 0), 0, 1);
+    const lxo = S.look[0] * 0.016 * sc, lyo = S.look[1] * 0.012 * sc;
+    c.globalCompositeOperation = 'lighter';
+    for (const e of [-1, 1]) {
+      const ex = hc[0] + nx * e * 0.24 * hl + ux * 0.16 * hl + lxo, ey = hc[1] + ny * e * 0.24 * hl + uy * 0.16 * hl + lyo;
+      const r = Math.max(0.9, 0.011 * sc), aa = a * (e < 0 ? 1 : 0.7);
+      const g = c.createRadialGradient(ex, ey, 0, ex, ey, r * 3.2);
+      g.addColorStop(0, `rgba(214,226,190,${aa})`); g.addColorStop(0.35, `rgba(150,170,130,${aa * 0.45})`); g.addColorStop(1, 'rgba(0,0,0,0)');
+      c.fillStyle = g; c.fillRect(ex - r * 4, ey - r * 4, r * 8, r * 8);
+    }
+    c.globalCompositeOperation = 'source-over';
+  };
+
+  const behind = o.vis && o.z > HALL.zf;
+  if (behind) {     // still inside the far room: only ever visible through the door opening
+    c.save(); c.beginPath(); c.rect(doorBox[0], doorBox[1], doorBox[2], doorBox[3]); c.clip(); blitLayer(); glints(); c.restore();
+  }
+  if (!after) {     // the lamp behind the left door is on a tired bulb
+    const fl = 0.07 + 0.07 * Math.sin(S.T * 13.1) * Math.sin(S.T * 3.7) + (Math.sin(S.T * 0.83) > 0.985 ? -0.07 : 0);
+    if (fl > 0.012) { c.globalCompositeOperation = 'lighter'; c.globalAlpha = fl; const w = warmBox; c.drawImage(bgWarm, w[0], w[1], w[2], w[3], w[0], w[1], w[2], w[3]); c.globalAlpha = 1; c.globalCompositeOperation = 'source-over'; }
+  }
+  // smoke alarm LED
+  { const ph = S.T % 6.4; if (ph < 0.09) { const q = P(0.28, HALL.H - 0.03, 3.5); c.globalCompositeOperation = 'lighter';
+      const g = c.createRadialGradient(q[0], q[1], 0, q[0], q[1], 7); g.addColorStop(0, 'rgba(255,40,30,0.95)'); g.addColorStop(1, 'rgba(120,0,0,0)');
+      c.fillStyle = g; c.fillRect(q[0] - 8, q[1] - 8, 16, 16); c.globalCompositeOperation = 'source-over'; } }
+
+  if (after) {      // ...and something is standing just the other side of that door
+    const d = HALL.door, a = P(d.x0, 0, HALL.zf), w = P(d.x1, 0, HALL.zf)[0] - a[0], sh = S.bt > 2.9 ? 0.2 : 0;
+    c.fillStyle = 'rgb(9,9,10)';
+    c.fillRect(a[0] + w * (0.30 + sh), a[1] - 2.4, w * 0.13, 3); c.fillRect(a[0] + w * (0.50 + sh), a[1] - 2.4, w * 0.13, 3);
+  }
+  if (o.fingersOnJamb) {      // four fingers hooked round the far door frame, at about 1.6 m
+    const d = HALL.door; c.strokeStyle = DARK; c.lineCap = 'round'; c.lineJoin = 'round'; c.lineWidth = 1.7;
+    for (let i = 0; i < 4; i++) {
+      const y = 1.68 - i * 0.055 + twitch[i] * 0.012, len = [0.12, 0.15, 0.14, 0.11][i] + twitch[i] * 0.03;
+      const a = P(d.x1 + 0.01, y, 7), m = P(d.x1 - len * 0.55, y + 0.012, 7), e = P(d.x1 - len, y - 0.03, 7);
+      c.beginPath(); c.moveTo(a[0] + 3.4, a[1]); c.lineTo(a[0], a[1]); c.lineTo(m[0], m[1]); c.lineTo(e[0], e[1]); c.stroke();
+    }
+  }
+  if (o.vis) {
+    // shadow thrown toward the camera by the window behind it
+    if (o.z > 4.2) {
+      const zz = Math.min(o.z, 7), Ls = 2.0;
+      const y0 = P(0, 0, zz)[1], y1 = P(0, 0, zz - Ls)[1], g = c.createLinearGradient(0, y0, 0, y1);
+      g.addColorStop(0, 'rgba(3,3,4,0.6)'); g.addColorStop(0.5, 'rgba(3,3,4,0.22)'); g.addColorStop(1, 'rgba(3,3,4,0)');
+      const xo = (o.x - 0.0) * 0.5;
+      poly(c, [P(o.x - 0.14, 0, zz), P(o.x + 0.14, 0, zz), P(o.x + xo + 0.26, 0, zz - Ls), P(o.x + xo - 0.26, 0, zz - Ls)], g);
+    } else if (o.z > 2) {
+      const f = P(o.x + 0.12, 0, o.z), g = c.createRadialGradient(f[0], f[1], 2, f[0], f[1], 0.75 * sc);
+      g.addColorStop(0, 'rgba(2,2,2,0.8)'); g.addColorStop(1, 'rgba(2,2,2,0)');
+      c.save(); c.translate(f[0], f[1]); c.scale(1, 0.16); c.translate(-f[0], -f[1]); c.fillStyle = g; c.fillRect(f[0] - sc, f[1] - sc, sc * 2, sc * 2); c.restore();
+    }
+    if (!behind) {
+      blitLayer();
+      if (o.face) drawFace(c, J, pr, sc, o);
+      glints();
+    }
+  }
+}
+
+/* The face only resolves once it is close: a pale, wet-looking plate that
+   takes the lamp on one side, two pits set too wide and not level. */
+function drawFace(c, J, pr, sc, o) {
+  const hc = pr(J.head.c), ht = pr(J.head.tip), dx = ht[0] - hc[0], dy = ht[1] - hc[1], hl = Math.hypot(dx, dy), hw = hl * 0.57;
+  const rot = Math.atan2(dy, dx) + Math.PI / 2;      // local -y points to the crown
+  c.save();
+  c.translate(hc[0], hc[1]); c.rotate(rot);
+  c.beginPath(); c.ellipse(0, hl * 0.04, hw * 0.9, hl * 0.88, 0, 0, TAU);
+  c.setTransform(1, 0, 0, 1, 0, 0);          // fill in screen space so the lamp side stays the lamp side
+  const g = c.createLinearGradient(hc[0] - hw * 1.1, 0, hc[0] + hw * 0.9, 0), f = o.face;
+  g.addColorStop(0, `rgba(200,156,98,${0.6 * f})`); g.addColorStop(0.4, `rgba(132,104,70,${0.42 * f})`); g.addColorStop(0.85, `rgba(52,44,36,${0.26 * f})`); g.addColorStop(1, `rgba(20,18,16,${0.12 * f})`);
+  c.globalCompositeOperation = 'lighter'; c.fillStyle = g; c.fill();
+  c.globalCompositeOperation = 'source-over';
+  c.translate(hc[0], hc[1]); c.rotate(rot);
+  const lk = S.look[0] * hw * 0.05;
+  c.fillStyle = 'rgba(2,2,3,0.86)';
+  c.beginPath(); c.ellipse(-hw * 0.47 + lk, -hl * 0.10, hw * 0.25, hl * 0.125, 0.15, 0, TAU); c.fill();
+  c.beginPath(); c.ellipse(hw * 0.5 + lk, -hl * 0.02, hw * 0.21, hl * 0.105, -0.2, 0, TAU); c.fill();
+  c.fillStyle = 'rgba(2,2,3,0.5)';     // something that is almost a mouth, far too low
+  c.beginPath(); c.ellipse(hw * 0.04, hl * 0.66, hw * 0.34, hl * 0.035, 0.06, 0, TAU); c.fill();
+  c.restore();
+}
+
+/* =========================================================================
+   5x7 OSD FONT (classic column-encoded dot matrix, 0x20..0x5D)
+   ========================================================================= */
+const FONT = '000000000000005F00000007000700147F147F14242A7F2A12231308646236495522500005030000001C2241000041221C0014083E081408083E080800503000000808080808006060000020100804023E5149453E00427F400042615149462141454B311814127F1027454545393C4A49493001710905033649494936064949291E003636000000563600000814224100141414141400412214080201510906324979413E7E1111117E7F494949363E414141227F4141221C7F494949417F090909013E4149497A7F0808087F00417F41002040413F017F081422417F404040407F020C027F7F0408107F3E4141413E7F090909063E4151215E7F091929464649494931' +
+  '01017F01013F4040403F1F2040201F3F4038403F631408146307087008076151494543007F4141000204081020' + '0041417F00';
+const GLYPH = {};
+for (let i = 0; i < FONT.length / 10; i++) { const cols = []; for (let k = 0; k < 5; k++) cols.push(parseInt(FONT.substr(i * 10 + k * 2, 2), 16)); GLYPH[String.fromCharCode(32 + i)] = cols; }
+function text(c, str, x, y, s, col, shadow) {
+  const pass = (ox_, oy_, fill) => {
+    c.fillStyle = fill; let cx = x + ox_;
+    for (const ch of str) { const g = GLYPH[ch] || GLYPH['?'];
+      for (let i = 0; i < 5; i++) { const b = g[i]; if (!b) continue; for (let j = 0; j < 7; j++) if (b >> j & 1) c.fillRect(cx + i * s, y + oy_ + j * s, s, s); }
+      cx += 6 * s; }
+  };
+  if (shadow) pass(s * 0.5, s * 0.5, 'rgba(0,0,0,0.75)');
+  pass(0, 0, col);
+}
+const textW = (str, s) => str.length * 6 * s - s;
+
+/* ---------- camcorder OSD (stable layer; drawn at 2x) ---------- */
+let muteRect = [0, 0, 0, 0];
+function renderOSD() {
+  const W = osd.width, H = osd.height, c = ox, rew = S.mode === 'rew';
+  const tc = Math.max(0, Math.floor(47 * 60 + 12 + S.tape));
+  const blink = Math.floor(S.T * 1.25) % 2 === 0;
+  const snd = !S.audioEver ? 'SOUND OFF - CLICK' : (S.audioOn ? 'SOUND ON  [M]' : 'SOUND OFF [M]');
+  const secs = 3 * 3600 + 12 * 60 + 4 + Math.floor(Math.max(0, S.tape)) + (BEATS[S.beat].st === 5 ? 41 * 60 : 0);
+  const key = [W, rew, tc, blink, snd, secs].join('|');
+  if (key === S.osdKey) return false;
+  S.osdKey = key;
+  c.clearRect(0, 0, W, H);
+  const mx = Math.round(W * 0.075), my = Math.round(H * 0.085), white = '#eef0ea';
+  if (rew) {
+    text(c, 'REW', mx + 62, my, 4, white, true);
+    c.fillStyle = white; for (const k of [0, 26]) { c.beginPath(); c.moveTo(mx + k + 24, my); c.lineTo(mx + k, my + 14); c.lineTo(mx + k + 24, my + 28); c.fill(); }
+  } else {
+    if (blink) { c.fillStyle = 'rgba(0,0,0,0.6)'; c.beginPath(); c.arc(mx + 14, my + 16, 12, 0, TAU); c.fill(); c.fillStyle = '#e02418'; c.beginPath(); c.arc(mx + 12, my + 14, 12, 0, TAU); c.fill(); }
+    text(c, 'REC', mx + 38, my, 4, white, true);
+  }
+  const cs = `SP ${Math.floor(tc / 3600)}:${String(Math.floor(tc / 60) % 60).padStart(2, '0')}:${String(tc % 60).padStart(2, '0')}`;
+  text(c, cs, W - mx - textW(cs, 4), my, 4, white, true);
+  // battery
+  { const bx = W - mx - 58, by = my + 44; c.strokeStyle = white; c.lineWidth = 3; c.strokeRect(bx, by, 52, 22); c.fillStyle = white; c.fillRect(bx + 52, by + 6, 6, 10); c.fillRect(bx + 5, by + 5, 12, 12); }
+  // date stamp: burned into the recording (the shader tears and rolls this corner with the picture)
+  { const sx0 = Math.round(W * 0.075), sy0 = Math.round(H * 0.805), col = '#e9e4c4';
+    text(c, `AM ${Math.floor(secs / 3600)}:${String(Math.floor(secs / 60) % 60).padStart(2, '0')}:${String(secs % 60).padStart(2, '0')}`, sx0, sy0, 4, col, true);
+    text(c, 'OCT.14.1994', sx0, sy0 + 38, 4, col, true); }
+  // caption block, bottom right
+  const s2 = W < 900 ? 2 : 3, s1 = 2;
+  const l1 = 'SUBJ: "LINTEL"', l2 = 'ANALOG HORROR / VHS FOUND FOOTAGE', l2s = 'ANALOG HORROR / VHS';
+  const by = Math.round(H * (W < 1000 ? 0.705 : 0.842));
+  const cap2 = textW(l2, s1) < W * 0.42 ? l2 : l2s;
+  text(c, l1, W - mx - textW(l1, s2), by, s2, '#e6e8de', true);
+  text(c, cap2, W - mx - textW(cap2, s1), by + 7 * s2 + 10, s1, '#b9bdb2', true);
+  const sy = by - 7 * s1 - 16, sw = textW(snd, s1);
+  text(c, snd, W - mx - sw, sy, s1, S.audioOn ? '#d8e6c0' : '#b9bdb2', true);
+  muteRect = [(W - mx - sw) / W, sy / H, sw / W, 7 * s1 / H];
+  return true;
+}
+function placeMute() {
+  const pad = 12;
+  muteBtn.style.left = Math.max(0, muteRect[0] * innerWidth - pad - innerWidth * 0.012) + 'px';
+  muteBtn.style.top = (muteRect[1] * innerHeight - pad - innerHeight * 0.012) + 'px';
+  muteBtn.style.width = (muteRect[2] * innerWidth + pad * 2 + innerWidth * 0.01) + 'px';
+  muteBtn.style.height = (muteRect[3] * innerHeight + pad * 2) + 'px';
+}
+
+/* =========================================================================
+   TAPE SHADER
+   ========================================================================= */
+const VS = 'attribute vec2 a;varying vec2 v;void main(){v=vec2(a.x*.5+.5,.5-a.y*.5);gl_Position=vec4(a,0.,1.);}';
+const FS = `
+#ifdef GL_FRAGMENT_PRECISION_HIGH
+precision highp float;
+#else
+precision mediump float;
+#endif
+uniform sampler2D uTex, uOsd;
+uniform vec2 uRes, uTS;
+uniform float uT, uF, uG, uRoll, uRew, uLoss, uBandY, uBandS;
+uniform vec4 uCam;
+varying vec2 v;
+float h(vec2 p){ vec3 q = fract(vec3(p.xyx) * .1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
+float sn(float x, vec2 o){ float i = floor(x), f = fract(x); f = f * f * (3. - 2. * f); return mix(h(vec2(i, 0.) + o), h(vec2(i + 1., 0.) + o), f); }
+vec3 yiq(vec3 c){ return vec3(dot(c, vec3(.299,.587,.114)), dot(c, vec3(.596,-.274,-.322)), dot(c, vec3(.211,-.523,.312))); }
+vec3 rgbc(vec3 c){ return vec3(c.x + .956*c.y + .621*c.z, c.x - .272*c.y - .647*c.z, c.x - 1.106*c.y + 1.703*c.z); }
+void main(){
+  vec2 c = v - .5; float r2 = dot(c, c);
+  vec2 p = c * (1. + .13*r2 + .10*r2*r2) * .957 + .5;                 // tube curvature
+  vec2 e = smoothstep(vec2(0.), vec2(.003,.004), p) * smoothstep(vec2(0.), vec2(.003,.004), 1. - p);
+  float lines = uTS.y * .5;                                           // 240 lines per field
+  float y = fract(p.y + uRoll);
+  float vbar = (1. - smoothstep(0., .04, min(y, 1. - y))) * step(.0005, uRoll) * step(uRoll, .9995);
+  float ln = floor(y * lines);
+  // --- time-base errors: every line lands a little off ---
+  float dx = (h(vec2(ln, uF)) - .5) * .0011 * (1. + uG * 7.);
+  dx += sin(y * 7. + uT * 1.1) * .0005 + sin(y * 31. + uT * 2.3) * .0002;
+  float bd = y - uBandY; float band = exp(-bd * bd * 1500.) * uBandS;  // drifting tracking band
+  dx += band * (h(vec2(ln * .5, uF + 2.)) - .35) * .05;
+  float hs = smoothstep(.957, .992, p.y);                              // head-switching zone
+  dx += hs * (.022 + .05 * h(vec2(uF, 3.))) + hs * (h(vec2(ln, uF + 5.)) - .5) * .02;
+  float blk = floor(y * 11. + uT * 2.), tk = floor(uT * 24.);
+  dx += uG * step(.5, h(vec2(blk, tk))) * (h(vec2(blk + 7., tk)) - .5) * .17;
+  float rp = fract(y * 2.6 - uT * 1.9);
+  float rb = uRew * smoothstep(.60, .68, rp) * (1. - smoothstep(.90, .98, rp));   // picture-search bars
+  dx += rb * (h(vec2(ln, uF + 9.)) - .5) * .22 + uRew * .004 * sin(uT * 40. + y * 20.);
+  vec2 qt = vec2(p.x + dx, y);                                         // position on the tape
+  vec2 sq = (qt - .5) * uTS - uCam.zw;                                 // camera sits a little crooked on its tripod
+  vec2 q = vec2(uCam.x * sq.x + uCam.y * sq.y, uCam.x * sq.y - uCam.y * sq.x) / (1.045 * uTS) + .5;
+  float px = 1. / uTS.x, py = 1. / uTS.y;
+  // --- luma: band-limited, with the over-sharpened edge a VCR adds ---
+  float Y0 = yiq(texture2D(uTex, q).rgb).x;
+  float Yn = .5 * Y0 + .25 * (yiq(texture2D(uTex, q - vec2(1.7*px, 0.)).rgb).x + yiq(texture2D(uTex, q + vec2(1.7*px, 0.)).rgb).x);
+  float Yw = .5 * (yiq(texture2D(uTex, q - vec2(5.5*px, 0.)).rgb).x + yiq(texture2D(uTex, q + vec2(5.5*px, 0.)).rgb).x);
+  float Y = Yn + .32 * (Yn - Yw);
+  // --- chroma: a fraction of the bandwidth, late, and a line low ---
+  vec2 C = vec2(0.); vec2 qc = q + vec2(4. * px, 1.5 * py);
+  for (float i = -2.5; i < 3.; i += 1.) C += yiq(texture2D(uTex, qc + vec2(i * 4.4 * px, 0.)).rgb).yz;
+  C /= 6.;
+  vec4 ds = texture2D(uOsd, qt);                                       // burned-in date stamp rides the tape
+  float da = ds.a * step(qt.x, .62) * step(.79, qt.y);
+  vec3 dq = yiq(ds.rgb); Y = mix(Y, dq.x, da); C = mix(C, dq.yz, da);
+  float sat = 1.22 * (1. - uG * .85) * (1. - uRew * .65);
+  // --- gain noise (worst in the dark) + chroma noise ---
+  float gx = floor(qt.x * uTS.x * .5), fx = qt.x * uTS.x;
+  float dark = 1. - smoothstep(0., .5, Y);
+  float n1 = h(vec2(gx, ln) + uF * 1.7), n2 = sn(fx * .11, vec2(ln * 1.3, uF * 2.9 + 40.));
+  Y += ((n1 - .5) * .065 + (n2 - .5) * .06) * (.55 + .75 * dark);
+  float cl = floor(ln * .5);
+  vec2 cn = vec2(sn(fx * .035, vec2(cl * 1.7, uF * 3.3)), sn(fx * .035 + 13., vec2(cl * 2.3 + 91., uF * 4.1))) - .5;
+  C += cn * .062 * (.45 + dark);
+  // --- dropouts: white comets where the oxide has gone ---
+  float df = floor(uF * .5);
+  float dl = h(vec2(ln, df + 11.)), x0 = h(vec2(ln, df + 23.)), dt = (p.x - x0) * 13.;
+  Y += step(.9978 - uG * .06 - band * .25, dl) * step(0., dt) * step(dt, 1.) * (1. - dt) * .7;
+  Y += band * (h(vec2(floor(gx * .3), ln) + uF) - .42) * .5;
+  Y += hs * (sn(fx * .09, vec2(ln * 3.1, uF)) - .35) * .6 + hs * (h(vec2(ln, uF + 31.)) - .5) * .25;
+  float st = clamp(uLoss + rb * .85 + uG * uG * .2, 0., 1.);          // snow
+  float sn = h(vec2(floor(p.x * uTS.x * .55), ln) + uF * 5.3);
+  Y = mix(Y, sn * .72 + .06, st); C *= (1. - st);
+  Y *= 1. - vbar;
+  Y *= 1. + .03 * sin(uT * .9) + .02 * sin(uT * 2.7 + 1.);             // auto-gain hunting
+  Y = Y * 1.08 + .035;                                                   // lifted, milky blacks
+  vec3 col = max(rgbc(vec3(Y, C * sat)), 0.);
+  col = mix(col, col * col * (3. - 2. * col), .18);
+  col += vec3(.0, .007, .013);
+  // --- OSD: generated by the deck, so it never tears ---
+  vec2 po = p + vec2((h(vec2(floor(p.y * lines), uF + 70.)) - .5) * .0005, 0.);
+  vec4 oL = texture2D(uOsd, po - vec2(px * .7, 0.)), oC = texture2D(uOsd, po), oR = texture2D(uOsd, po + vec2(px * .7, 0.));
+  float oa = .93 * (1. - uLoss * .6) * (1. - step(po.x, .62) * step(.79, po.y));
+  col.r = mix(col.r, oL.r, oL.a * oa); col.g = mix(col.g, oC.g, oC.a * oa); col.b = mix(col.b, oR.b, oR.a * oa);
+  // --- display: scanlines, vignette, tube edge ---
+  col *= 1. - .17 * (.5 + .5 * cos(6.28318 * p.y * lines)) * smoothstep(1.3, 2.6, uRes.y / lines);
+  float vg = 1. - smoothstep(.34, .98, length(c * vec2(1.05, 1.15)) * 1.25);
+  col *= mix(.40, 1., vg);
+  gl_FragColor = vec4(col * e.x * e.y, 1.);
+}`;
+
+let gl = null, U = {}, texScene, texOsd, out2d = null;
+function initGL() {
+  try { gl = out.getContext('webgl', { antialias: false, alpha: false, preserveDrawingBuffer: false }) || out.getContext('experimental-webgl'); } catch (e) { gl = null; }
+  if (!gl) { out2d = out.getContext('2d'); return; }
+  const sh = (t, src) => { const s = gl.createShader(t); gl.shaderSource(s, src); gl.compileShader(s); if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s)); return s; };
+  const pg = gl.createProgram(); gl.attachShader(pg, sh(gl.VERTEX_SHADER, VS)); gl.attachShader(pg, sh(gl.FRAGMENT_SHADER, FS)); gl.linkProgram(pg);
+  if (!gl.getProgramParameter(pg, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(pg));
+  gl.useProgram(pg);
+  const buf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, buf); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+  const loc = gl.getAttribLocation(pg, 'a'); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+  for (const n of ['uTex', 'uOsd', 'uRes', 'uTS', 'uT', 'uF', 'uG', 'uRoll', 'uRew', 'uLoss', 'uBandY', 'uBandS', 'uCam']) U[n] = gl.getUniformLocation(pg, n);
+  const tex = unit => { const t = gl.createTexture(); gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, t);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE); return t; };
+  texScene = tex(0); texOsd = tex(1);
+  gl.uniform1i(U.uTex, 0); gl.uniform1i(U.uOsd, 1);
+}
+
+function resize() {
+  const vw = Math.max(1, innerWidth), vh = Math.max(1, innerHeight);
+  const asp = clamp(vw / vh, 0.5, 2.5);
+  SW = Math.round(SH * asp / 2) * 2;
+  scene.width = layer.width = SW; scene.height = layer.height = SH;
+  osd.width = SW * 2; osd.height = SH * 2; S.osdKey = '';
+  const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+  let w = Math.round(vw * dpr), hgt = Math.round(vh * dpr);
+  const cap = 1920 / Math.max(w, hgt); if (cap < 1) { w = Math.round(w * cap); hgt = Math.round(hgt * cap); }
+  out.width = w; out.height = hgt;
+  if (gl) gl.viewport(0, 0, w, hgt);
+  buildBackgrounds();
+}
+
+/* =========================================================================
+   AUDIO — tape hiss, mains hum, a low room drone. Starts on first gesture.
+   ========================================================================= */
+let ac = null, A = {};
+function initAudio() {
+  const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return false;
+  ac = new AC();
+  const t = ac.currentTime;
+  A.master = ac.createGain(); A.master.gain.value = 0; A.master.connect(ac.destination);
+  const nb = ac.createBuffer(1, ac.sampleRate * 3, ac.sampleRate), d = nb.getChannelData(0);
+  let br = 0; for (let i = 0; i < d.length; i++) { const w = Math.random() * 2 - 1; br = (br + 0.02 * w) / 1.02; d[i] = w * 0.5 + br * 6; }
+  const noise = () => { const s = ac.createBufferSource(); s.buffer = nb; s.loop = true; s.start(); return s; };
+  const filt = (type, f, q) => { const b = ac.createBiquadFilter(); b.type = type; b.frequency.value = f; if (q) b.Q.value = q; return b; };
+  const gain = v => { const g = ac.createGain(); g.gain.value = v; return g; };
+  // hiss
+  A.hiss = gain(0.022); noise().connect(filt('highpass', 2800)).connect(filt('lowpass', 8500)).connect(A.hiss).connect(A.master);
+  // room rumble
+  A.rumble = gain(0.32); noise().connect(filt('lowpass', 85)).connect(A.rumble).connect(A.master);
+  // mains hum
+  A.hum = gain(1);
+  for (const [f, g] of [[60, 0.045], [120, 0.02], [180, 0.008]]) { const o = ac.createOscillator(); o.frequency.value = f; o.connect(gain(g)).connect(A.hum); o.start(); }
+  A.hum.connect(A.master);
+  // drone, with wow & flutter
+  A.droneF = filt('lowpass', 110, 4); A.drone = gain(0.11);
+  const wow = ac.createOscillator(); wow.frequency.value = 0.31; const wowG = gain(0.35); wow.connect(wowG); wow.start();
+  for (const f of [36.7, 36.95, 55.2]) { const o = ac.createOscillator(); o.type = 'sawtooth'; o.frequency.value = f; wowG.connect(o.frequency); o.connect(A.droneF); o.start(); }
+  A.droneF.connect(A.drone).connect(A.master);
+  const lfo = ac.createOscillator(); lfo.frequency.value = 0.07; lfo.connect(gain(0.035)).connect(A.drone.gain); lfo.start();
+  // something thin and high that arrives as it gets closer
+  A.eerie = gain(0);
+  for (const f of [311.1, 329.9, 466.4]) { const o = ac.createOscillator(); o.frequency.value = f; wowG.connect(o.frequency); o.connect(A.eerie); o.start(); }
+  A.eerie.connect(filt('lowpass', 900)).connect(A.master);
+  A.master.gain.setTargetAtTime(0.55, t, 0.9);
+  return true;
+}
+function setAudio(on) {
+  if (on && !ac) { if (!initAudio()) return; }
+  if (!ac) return;
+  if (on && ac.state === 'suspended') ac.resume();
+  A.master.gain.cancelScheduledValues(ac.currentTime);
+  A.master.gain.setTargetAtTime(on ? 0.55 : 0, ac.currentTime, on ? 0.6 : 0.08);
+  S.audioOn = on; S.audioEver = true; S.osdKey = '';
+}
+function audioGlitch(kind) {
+  if (!ac || !S.audioOn) return;
+  const t = ac.currentTime, k = kind === 'major' ? 0.075 : kind === 'loss' ? 0.1 : kind === 'rew' ? 0.085 : 0.045;
+  const hold = kind === 'loss' ? 1.0 : kind === 'rew' ? 2.6 : kind === 'major' ? 0.4 : 0.12;
+  A.hiss.gain.cancelScheduledValues(t); A.hiss.gain.setTargetAtTime(k, t, 0.04); A.hiss.gain.setTargetAtTime(0.022, t + hold, 0.15);
+  A.hum.gain.cancelScheduledValues(t); A.hum.gain.setTargetAtTime(0.25, t, 0.03); A.hum.gain.setTargetAtTime(1, t + hold, 0.2);
+}
+function audioTick() {
+  if (!ac || !S.audioOn) return;
+  const st = BEATS[S.beat].st, prox = S.mode === 'rew' ? 0 : [0, 0.15, 0.38, 0.7, 1, 0.05][st], t = ac.currentTime;
+  A.droneF.frequency.setTargetAtTime(105 + prox * 170, t, 1.2);
+  A.eerie.gain.setTargetAtTime(prox * prox * 0.011, t, 1.5);
+  A.rumble.gain.setTargetAtTime(0.3 + prox * 0.25, t, 1.5);
+}
+addEventListener('pointerdown', e => { if (e.target === muteBtn) return; if (!S.audioEver) setAudio(true); });
+muteBtn.addEventListener('click', e => { e.stopPropagation(); setAudio(!S.audioOn); muteBtn.blur(); });
+addEventListener('keydown', e => {
+  if (e.key === 'm' || e.key === 'M') setAudio(!S.audioOn);
+  else if (e.key === 'ArrowRight') { if (S.mode === 'play' && S.beat < BEATS.length - 1) startGlitch(BEATS[S.beat + 1].tr, S.beat + 1); }
+  else if (e.key === 'ArrowLeft') { if (S.mode === 'play' && S.beat > 0) startGlitch('major', S.beat - 1); }
+  else if (!S.audioEver && e.key !== 'Tab' && !e.metaKey && !e.ctrlKey && !e.altKey) setAudio(true);
+});
+
+/* =========================================================================
+   MAIN LOOP
+   ========================================================================= */
+let last = performance.now();
+function frame(now) {
+  requestAnimationFrame(frame);
+  const dt = Math.min(0.05, Math.max(0, (now - last) / 1000)); last = now;
+  S.T += dt; S.frame++;
+  const b = BEATS[S.beat];
+
+  // --- is the viewer looking at it? ---
+  let watched = false, far = false;
+  if (ptr.ever && ptr.inside && S.bbox && b.st < 4) {
+    const m = ptrToScene(), bb = S.bbox;
+    watched = m[0] > bb[0] && m[0] < bb[2] && m[1] > bb[1] && m[1] < bb[3];
+    far = Math.abs(m[0] - (bb[0] + bb[2]) / 2) > SW * 0.36;
+  }
+  S.watched = watched;
+  S.still += ((watched ? 0 : 1) - S.still) * Math.min(1, dt * 2.2);        // it holds its breath
+  S.stareT = watched ? S.stareT + dt : Math.max(0, S.stareT - dt * 2);
+  S.stare += ((S.stareT > 2.4 ? 1 : 0) - S.stare) * Math.min(1, dt * (S.stareT > 2.4 ? 0.35 : 0.8));   // ...then slowly turns its head
+  let tx = 0, ty = 0;
+  if (ptr.ever && ptr.inside && S.headScr) { const m = ptrToScene(); tx = clamp((m[0] - S.headScr[0]) / (SW * 0.3), -1, 1); ty = clamp((m[1] - S.headScr[1]) / (SH * 0.3), -1, 1); }
+  S.look[0] += (tx - S.look[0]) * Math.min(1, dt * 1.6); S.look[1] += (ty - S.look[1]) * Math.min(1, dt * 1.6);
+
+  // --- tape transport ---
+  let uRew = 0, uLoss = 0, uG = 0, uRoll = 0;
+  if (S.mode === 'play') {
+    S.tape += dt;
+    if (!S.hold && !(S.glitch && S.glitch.to != null)) {
+      let speed = 1;
+      if (b.st < 4 && ptr.ever) { if (!ptr.inside) speed = 2.2; else if (watched) speed = 0.35; else if (far) speed = 1.5; }
+      S.bt += dt * speed;
+      if (S.bt >= b.dur) advance();
+    } else if (S.hold) S.bt += dt;
+    S.nextAmbient -= dt;
+    if (S.nextAmbient <= 0 && !S.glitch) { startGlitch('ambient', null); S.nextAmbient = 2.2 + Math.random() * 4.5; }
+  } else {       // rewind: picture search, the whole thing runs backwards in under three seconds
+    const D = 2.9; S.rew += dt; const u = clamp(S.rew / D, 0, 1); uRew = 1;
+    S.beat = clamp(Math.floor((1 - u) * BEATS.length), 0, BEATS.length - 1); S.bt = BEATS[S.beat].dur * 0.9;
+    S.tape = S.tapeAtRew * (1 - u);
+    if (u >= 1) { S.mode = 'play'; S.tape = 0; S.camRoll = -0.012; S.camDx = S.camDy = 0; gotoBeat(0); startGlitch('major', 0); S.glitch.done = true; }
+  }
+  if (S.glitch) {
+    const g = S.glitch; g.t += dt; const u = g.t / g.dur;
+    if (!g.done && u >= 0.5) { g.done = true; if (g.to != null) { gotoBeat(g.to);
+        if (BEATS[g.to].st >= 4) { S.camRoll = 0.021; S.camDx = -5; S.camDy = 3; } else { S.camRoll = -0.012; S.camDx = S.camDy = 0; } } }
+    const env = Math.sin(clamp(u, 0, 1) * Math.PI);
+    if (g.kind === 'loss') { uLoss = clamp(Math.min(u, 1 - u) * 9, 0, 1); uG = 0.6 * env; }
+    else { uG = g.amp * Math.pow(env, 0.7); if (g.kind === 'major') uRoll = ease(u); }
+    if (u >= 1) S.glitch = null;
+  }
+
+  renderScene();
+  const osdChanged = renderOSD();
+  if (osdChanged) placeMute();
+  if (S.frame % 20 === 0) audioTick();
+
+  if (gl) {
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, texScene);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, scene);
+    if (osdChanged) { gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, texOsd); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, osd); }
+    const g = S.glitch;
+    const bandY = g ? (g.seed * 0.8 + 0.1 + g.t * 0.5) % 1 : (S.T * 0.043 + 0.2) % 1;
+    const bandS = g ? 0.5 + uG : 0.22 + 0.2 * Math.max(0, Math.sin(S.T * 0.37));
+    gl.uniform2f(U.uRes, out.width, out.height); gl.uniform2f(U.uTS, SW, SH);
+    gl.uniform1f(U.uT, S.T % 600); gl.uniform1f(U.uF, S.frame % 977);
+    gl.uniform1f(U.uG, uG); gl.uniform1f(U.uRoll, uRoll); gl.uniform1f(U.uRew, uRew); gl.uniform1f(U.uLoss, uLoss);
+    gl.uniform1f(U.uBandY, bandY); gl.uniform1f(U.uBandS, bandS);
+    gl.uniform4f(U.uCam, Math.cos(S.camRoll), Math.sin(S.camRoll), S.camDx, S.camDy);
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+  } else if (out2d) {   // no WebGL: show the raw frame with a few cheap lines over it
+    out2d.imageSmoothingEnabled = true; out2d.drawImage(scene, 0, 0, out.width, out.height); out2d.drawImage(osd, 0, 0, out.width, out.height);
+    out2d.fillStyle = 'rgba(0,0,0,0.22)'; for (let y = 0; y < out.height; y += 3) out2d.fillRect(0, y, out.width, 1);
+  }
+}
+
+/* ---------- boot ---------- */
+try { initGL(); } catch (err) { console.warn('tape shader unavailable, falling back to 2D:', err); gl = null; out2d = out.getContext('2d'); }
+resize();
+let rz = 0; addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(() => { resize(); placeMute(); }, 80); });
+window.__lintel = { S, BEATS, renderScene, goto: i => gotoBeat(clamp(i | 0, 0, BEATS.length - 1)), hold: v => { S.hold = !!v; } };
+requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,1213 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Abyssal Bloom — raymarched SDF body horror preview</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
+  body { font: 11px/1.5 ui-monospace, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+         color: rgba(214, 200, 176, .5); letter-spacing: .14em; text-transform: uppercase;
+         -webkit-user-select: none; user-select: none; }
+  canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block;
+           touch-action: none; cursor: crosshair; }
+  canvas.drag { cursor: grabbing; }
+  #cap { position: fixed; left: 22px; bottom: 18px; pointer-events: none; }
+  #cap b { display: block; font-weight: 500; font-size: 12px; letter-spacing: .34em;
+           color: rgba(232, 216, 190, .72); }
+  #cap i { font-style: normal; text-transform: none; letter-spacing: .06em; opacity: .75; }
+  #hint { position: fixed; left: 22px; bottom: 62px; pointer-events: none;
+          font-size: 10px; opacity: 0; transition: opacity 2.5s ease; }
+  #hint.on { opacity: .75; }
+  #snd { position: fixed; right: 18px; bottom: 14px; background: none; border: 1px solid rgba(214,200,176,.18);
+         color: inherit; font: inherit; letter-spacing: inherit; text-transform: inherit; padding: 5px 10px;
+         border-radius: 2px; cursor: pointer; transition: color .3s, border-color .3s; }
+  #snd:hover, #snd:focus-visible { color: rgba(240,226,200,.9); border-color: rgba(214,200,176,.5); outline: none; }
+  #snd span { display: inline-block; width: 6px; height: 6px; border-radius: 50%; margin-right: 8px;
+              background: rgba(214,200,176,.25); vertical-align: 1px; transition: background .3s, box-shadow .3s; }
+  #snd.on span { background: #b3261e; box-shadow: 0 0 8px #b3261e; }
+  #dbg { position: fixed; right: 18px; top: 12px; opacity: .5; pointer-events: none; text-transform: none; }
+  #err { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; text-align: center;
+         padding: 10vw; text-transform: none; letter-spacing: .04em; font-size: 13px; line-height: 1.7;
+         color: rgba(214,200,176,.8); white-space: pre-wrap; }
+  @media (max-width: 640px) { #hint { bottom: 78px; } #cap i { display: block; } }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="cap"><b>Abyssal Bloom</b><i>Ocellus pendens &middot; real-time raymarched SDF body horror</i></div>
+<div id="hint">move &mdash; torch &nbsp;&middot;&nbsp; drag &mdash; orbit &nbsp;&middot;&nbsp; keep the light on it</div>
+<button id="snd" type="button" aria-pressed="false" title="Toggle sound (M)"><span></span><em style="font-style:normal">sound off</em></button>
+<div id="dbg"></div>
+<div id="err"></div>
+
+<script id="vs" type="x-shader/x-vertex">#version 300 es
+void main() {
+  vec2 p = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2));
+  gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);
+}
+</script>
+
+<script id="fs-scene" type="x-shader/x-fragment">#version 300 es
+precision highp float;
+precision highp int;
+
+uniform vec2  uRes;
+uniform float uTime;
+uniform float uSeed;
+uniform vec3  uRo;
+uniform mat3  uCam;        // columns: right, up, forward
+uniform float uFocal;
+uniform vec3  uTorchPos;
+uniform vec3  uTorchDir;
+uniform float uTorchI;
+uniform vec3  uLook;       // main eye fixation point (world)
+uniform vec3  uLookS[5];   // small eyes fixation points (world)
+uniform float uBlink[5];
+uniform vec4  uState;      // x rib-open, y lean, z flinch, w pupil contraction
+uniform vec4  uPulse;      // x heartbeat envelope, y breath, z arousal, w lid aperture
+uniform mat3  uBodyRot;    // world -> body-local rotation about PIVOT
+uniform vec3  uBodyC;      // body centre, world
+uniform float uAmb;        // 'house lights' for inspecting the model (key L)
+
+out vec4 fragColor;
+
+#define PIVOT vec3(0.0, 4.2, -0.35)
+#define WALLZ (-2.3)
+const float COS_IN  = 0.9985;   // hot spot
+const float COS_OUT = 0.9560;
+const vec3  LIGHTCOL = vec3(1.0, 0.925, 0.79);
+
+const vec3 EYE_C = vec3(0.0, -0.18, 0.50);
+// small eyes: xyz centre (body-local), w radius
+const vec4 SE[5] = vec4[5](
+  vec4(-0.19,  0.66, 0.47, 0.135),
+  vec4( 0.10,  0.84, 0.38, 0.095),
+  vec4(-0.82,  0.14, 0.28, 0.100),
+  vec4( 0.56, -0.82, 0.30, 0.120),
+  vec4( 0.15,  0.58, 0.51, 0.072));
+const vec3 SN[5] = vec3[5](
+  vec3(-0.256,  0.188, 0.948),
+  vec3( 0.101,  0.448, 0.888),
+  vec3(-0.726,  0.277, 0.630),
+  vec3( 0.507, -0.544, 0.668),
+  vec3( 0.200,  0.130, 0.970));
+// tendrils: xz root offset, length, phase
+const vec4 TEND[6] = vec4[6](
+  vec4( 0.04,  0.26, 1.18, 0.0),
+  vec4(-0.30,  0.10, 2.05, 1.9),
+  vec4( 0.30,  0.04, 2.45, 3.7),
+  vec4(-0.10, -0.22, 2.70, 5.2),
+  vec4( 0.20, -0.24, 1.80, 0.8),
+  vec4(-0.36, -0.10, 1.25, 2.6));
+
+// ---------------------------------------------------------------- noise
+float hash11(float p) { p = fract(p * 0.1031); p *= p + 33.33; p *= p + p; return fract(p); }
+float hash12(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
+float hash13(vec3 p3) { p3 = fract(p3 * 0.1031); p3 += dot(p3, p3.zyx + 31.32); return fract((p3.x + p3.y) * p3.z); }
+vec2  hash22(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973)); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.xx + p3.yz) * p3.zy); }
+
+float vnoise(vec3 x) {
+  vec3 i = floor(x), f = fract(x);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(mix(hash13(i),                 hash13(i + vec3(1, 0, 0)), f.x),
+                 mix(hash13(i + vec3(0, 1, 0)), hash13(i + vec3(1, 1, 0)), f.x), f.y),
+             mix(mix(hash13(i + vec3(0, 0, 1)), hash13(i + vec3(1, 0, 1)), f.x),
+                 mix(hash13(i + vec3(0, 1, 1)), hash13(i + vec3(1, 1, 1)), f.x), f.y), f.z);
+}
+float fbm(vec3 p) {
+  float a = 0.5, s = 0.0;
+  for (int i = 0; i < 3; i++) { s += a * vnoise(p); p = p * 2.03 + vec3(11.3, 7.1, 3.7); a *= 0.5; }
+  return s;
+}
+
+// ---------------------------------------------------------------- sdf helpers
+float smin(float a, float b, float k) { float h = max(k - abs(a - b), 0.0) / k; return min(a, b) - h * h * k * 0.25; }
+float smax(float a, float b, float k) { return -smin(-a, -b, k); }
+float sdEll(vec3 p, vec3 r) { float k0 = length(p / r); float k1 = length(p / (r * r)); return k0 * (k0 - 1.0) / k1; }
+
+// values left behind by map() for the shading stage
+float gFlesh, gRib, gCut, gEyeD, gEyeId, gSkin, gMem, gSin;
+// per-frame constants
+vec3 gLookL, gEyeC, gTip;
+
+vec3 toLocal(vec3 p) { return uBodyRot * (p - PIVOT) + PIVOT; }
+
+vec2 tendOff(vec4 T, float s) {
+  vec2 o = vec2(sin(s * 3.6 + uTime * 0.70 + T.w), cos(s * 3.1 - uTime * 0.55 + T.w * 1.7)) * (0.04 + 0.21 * s) * s;
+  o += T.xy * s * 0.55;
+  o.y += s * s * 0.6 * uPulse.z;          // reach toward the viewer when aroused
+  return o * (1.0 - 0.45 * uState.z);
+}
+
+// cartilage lashes: two interlocking fans of ribs hinged at the flanks
+float ribs(vec3 q) {
+  float open = uState.x;
+  float rb = 1e3;
+  gMem = 1e3;
+  for (int s = 0; s < 2; s++) {
+    float sg = s == 0 ? 1.0 : -1.0;
+    vec3 r = vec3(q.x * sg, q.y + 0.2 - sg * 0.05, q.z - 0.25);
+    float R = 0.80 - 0.42 * r.y * r.y;
+    float al = max(open * (1.0 + 0.14 * sg) + 0.045 * sin(uTime * 0.8 + sg * 1.3), 0.0);
+    float ca = cos(al), sa = sin(al);
+    vec2 H = R * vec2(0.98007, -0.19867);            // hinge at angle -0.2
+    vec2 v = r.xz - H;
+    v = vec2(ca * v.x - sa * v.y, sa * v.x + ca * v.y) + H;
+    float ar = atan(v.y, v.x);
+    float a = clamp(ar, -0.2, 1.52);
+    float u = (a + 0.2) / 1.72;
+    float F = 1.0 + u * u * (0.22 + 0.85 * open);    // fan out vertically toward the tips
+    float yy = r.y / F;
+    float id = clamp(round(yy / 0.2), -2.0, 2.0);
+    yy -= id * 0.2;
+    float hk = hash11(id * 7.31 + sg * 3.17 + 20.0);
+    float amax = 1.52 - 0.34 * hk;
+    float a2 = min(a, amax);
+    float u2 = (a2 + 0.2) / (amax + 0.2);
+    float th = mix(0.066, 0.012, sqrt(u2)) * (1.0 + 0.10 * sin(u2 * 34.0));
+    yy += 0.012 * sin(uTime * 1.1 + id * 1.7 + sg) * u;
+    rb = min(rb, length(vec3(v - R * vec2(cos(a2), sin(a2)), yy * F)) - th);
+    // webbing between the lashes: thin, scalloped, sagging a little between rays
+    float sc = 0.5 + 0.5 * cos(31.416 * yy);
+    float aM = -0.2 + 1.72 * (0.06 + (0.18 + 0.40 * sc * (1.0 - 0.3 * hk)) * smoothstep(0.02, 0.55, open));
+    float Rm = R - 0.035 * (1.0 - sc) + 0.006 * sin(ar * 26.0 + uTime * 1.3 + id);
+    float dm = max(max(abs(length(v) - Rm) - 0.006, max(ar - aM, -0.3 - ar) * R), (abs(r.y / F) - 0.42) * F);
+    gMem = min(gMem, dm * 0.8);
+  }
+  return min(rb, gMem);
+}
+
+float map(vec3 p) {
+  vec3 q = uBodyRot * (p - PIVOT) + PIVOT;
+  float fl = uState.z;
+  float sw = 1.0 + 0.03 * uPulse.y - 0.06 * fl + 0.012 * uPulse.x;
+
+  // --- soft mass
+  float d = length(q - vec3(0.0, -0.22, 0.0)) - 0.86 * sw;
+  d = smin(d, length(q - vec3(0.02, 0.52, -0.06)) - 0.56 * sw, 0.45);
+  d = smin(d, length(q - vec3(-0.60, 0.32, 0.16)) - 0.38, 0.20);
+  d = smin(d, length(q - vec3(0.52, -0.62, -0.05)) - 0.42, 0.22);
+  d = smin(d, length(q - vec3(-0.50, -0.66, 0.12)) - 0.33, 0.20);
+  d = smin(d, length(q - vec3(0.50, 0.42, 0.02)) - 0.30, 0.22);
+  d = smin(d, length(q - vec3(0.10, -0.98, 0.10)) - 0.38, 0.35);
+  d = smin(d, sdEll(q - vec3(0.0, -0.2, 0.58), vec3(0.42, 0.78, 0.36)), 0.22);
+
+  // --- umbilical stalk with two helical cords, swallowing downward
+  float sy = q.y - 0.7;
+  float syc = max(sy, 0.0);
+  vec2 sc = vec2(0.10 * sin(q.y * 1.3 + uTime * 0.35), -0.06 - 0.06 * syc + 0.08 * sin(q.y * 0.9 + 1.3));
+  vec2 sr = q.xz - sc;
+  float srad = 0.19 + 0.04 * sin(q.y * 5.0 + uTime * 1.7);
+  float syn = min(sy, 0.0);
+  float st = length(vec3(sr, syn)) - srad;
+  float ha = q.y * 3.2 + 0.6 * sin(q.y * 1.7 + uTime * 0.25);
+  vec2 hd = vec2(cos(ha), sin(ha)) * (srad * 0.92);
+  float cord = min(length(vec3(sr - hd, syn)), length(vec3(sr + hd, syn))) - 0.05;
+  st = smin(st, cord, 0.06) * 0.8;
+  d = smin(d, st, 0.30);
+
+  // --- domain-warped lumps and travelling annular creases
+  if (d < 0.3) {
+    vec3 w = q * vec3(3.1, 2.4, 3.1) + vec3(0.0, 0.10 * uTime, 0.0);
+    w += 0.7 * sin(w.yzx * 1.6 + vec3(0.0, 0.2 * uTime, 1.0));
+    float f1 = sin(w.x) * sin(w.y) * sin(w.z);
+    float ring = sin(q.y * 9.5 + 3.2 * sin(q.x * 2.1 + 1.0 + 0.8 * f1) + 2.6 * sin(q.z * 2.6 + q.y * 1.3) - uTime * 0.8);
+    float cr = 1.0 - abs(ring);
+    w = w.zxy * 2.1 + 1.7;
+    float f2 = sin(w.x) * sin(w.y + 1.3 * sin(w.z));
+    d += 0.055 * f1 + 0.016 * f2 + (0.016 + 0.022 * f1) * cr * cr - 0.022 * sin(q.y * 4.2 + uTime * 1.5);
+  } else {
+    d -= 0.11;
+  }
+  gSkin = d;
+
+  // --- vertical slit the eye lives in
+  gCut = sdEll(q - vec3(0.0, -0.2, 0.74), vec3(0.05 + 0.33 * uPulse.w, 0.60, 0.52));
+  d = smax(d, -gCut, 0.07);
+
+  // --- sinew slinging the eye inside the slit
+  gSin = 1.0;
+  if (gCut < 0.1) {
+    vec3 m = q - gEyeC;
+    float sa = atan(m.y, m.x) + 0.35;
+    float sid = floor(sa / 0.8976);
+    float al = sa - (sid + 0.5) * 0.8976 + 0.13 * sin(sid * 5.3);
+    vec2 pl = length(m.xy) * vec2(cos(al), sin(al));
+    float su = clamp((pl.x - 0.26) / 0.42, 0.0, 1.0);
+    float tw = abs(2.0 * su - 1.0);
+    float sth = (0.012 + 0.006 * sin(sid * 3.1)) + 0.055 * tw * tw * tw;
+    gSin = length(vec3(pl.x - (0.26 + 0.42 * su), pl.y, m.z + 0.09 - 0.17 * su)) - sth;
+    d = smin(d, gSin, 0.045);
+  } else {
+    d = min(d, gCut);
+  }
+
+  // --- eyes
+  float ed = length(q - gEyeC) - 0.33;
+  ed = smin(ed, length(q - gEyeC - gLookL * 0.16) - 0.20, 0.06);
+  float eid = 1.0;
+  for (int i = 0; i < 5; i++) {
+    vec4 e = SE[i];
+    d = smin(d, length(q - e.xyz) - e.w * 1.32, 0.10);
+    float b = length(q - e.xyz - SN[i] * e.w * (0.72 - 1.0 * uBlink[i])) - e.w;
+    if (b < ed) { ed = b; eid = float(i + 2); }
+  }
+  {
+    float b = length(q - gTip) - 0.098;
+    if (b < ed) { ed = b; eid = 7.0; }
+  }
+
+  // --- tendrils
+  float td;
+  if (q.y < -0.75) {
+    td = 1e3;
+    for (int i = 0; i < 6; i++) {
+      vec4 T = TEND[i];
+      float L = T.z * (1.0 - 0.3 * fl);
+      float s = clamp((-1.05 - q.y) / L, 0.0, 1.0);
+      vec2 o = tendOff(T, s);
+      vec3 c = vec3(0.1 + T.x + o.x, -1.05 - s * L, 0.1 + T.y + o.y);
+      float r = mix(0.085, 0.016, s) * (1.0 + 0.22 * sin(s * 13.0 - uTime * 2.2 + T.w));
+      if (i == 0) r += 0.092 * smoothstep(0.74, 1.0, s);
+      td = min(td, length(q - c) - r);
+    }
+    td *= 0.7;
+  } else {
+    td = q.y + 0.93;
+  }
+  d = smin(d, td, 0.12);
+  gFlesh = d;
+
+  // --- ribs
+  float rbb = length(q - vec3(0.0, -0.2, 0.3)) - 2.2;
+  if (rbb > 0.1) { gRib = rbb; gMem = rbb; } else gRib = ribs(q);
+  d = smin(d, gRib, 0.07);
+
+  gEyeD = ed; gEyeId = eid;
+  return min(d, ed);
+}
+
+vec3 calcN(vec3 p, float t) {
+  vec2 e = vec2(1.0, -1.0) * 0.0011 * max(t * 0.35, 1.0);
+  return normalize(e.xyy * map(p + e.xyy) + e.yyx * map(p + e.yyx) + e.yxy * map(p + e.yxy) + e.xxx * map(p + e.xxx));
+}
+
+float calcAO(vec3 p, vec3 n) {
+  float o = 0.0, s = 1.0;
+  for (int i = 0; i < 5; i++) {
+    float h = 0.012 + 0.06 * float(i);
+    o += (h - map(p + n * h)) * s;
+    s *= 0.8;
+  }
+  return clamp(1.0 - 2.4 * o, 0.0, 1.0);
+}
+
+float shadow(vec3 ro, vec3 rd, float tmin, float tmax) {
+  float res = 1.0, t = tmin;
+  for (int i = 0; i < 24; i++) {
+    float h = map(ro + rd * t);
+    res = min(res, 10.0 * h / t);
+    t += clamp(h, 0.025, 0.6);
+    if (res < 0.01 || t > tmax) break;
+  }
+  res = clamp(res, 0.0, 1.0);
+  return res * res * (3.0 - 2.0 * res);
+}
+
+// long shadow ray from the wall: more steps, wider penumbra
+float shadowFar(vec3 ro, vec3 rd, float tmin, float tmax) {
+  float res = 1.0, t = tmin;
+  for (int i = 0; i < 48; i++) {
+    float h = map(ro + rd * t);
+    res = min(res, 7.0 * h / (t + 0.5));
+    t += clamp(h * 0.8, 0.03, 0.8);
+    if (res < 0.01 || t > tmax) break;
+  }
+  res = clamp(res, 0.0, 1.0);
+  return res * res * (3.0 - 2.0 * res);
+}
+
+// vertical bounding cylinder around the hanging body
+vec2 cylT(vec3 ro, vec3 rd, float r) {
+  vec2 oc = ro.xz - vec2(0.0, 0.25);
+  float a = dot(rd.xz, rd.xz);
+  if (a < 1e-5) return vec2(1.0, -1.0);
+  float b = dot(oc, rd.xz);
+  float c = dot(oc, oc) - r * r;
+  float h = b * b - a * c;
+  if (h < 0.0) return vec2(1.0, -1.0);
+  h = sqrt(h);
+  return vec2((-b - h) / a, (-b + h) / a);
+}
+
+// torch irradiance (no shadow) at x
+float beamAt(vec3 x, out vec3 L, out float ld) {
+  vec3 lv = uTorchPos - x;
+  float d2 = dot(lv, lv);
+  ld = sqrt(d2);
+  L = lv / ld;
+  float ca = dot(-L, uTorchDir);
+  float spot = smoothstep(COS_OUT, COS_IN, ca);
+  spot = spot * spot * (0.86 + 0.14 * smoothstep(0.9985, 0.9998, ca));
+  float spill = 0.12 * smoothstep(0.74, 0.965, ca);
+  return (spot + spill) * uTorchI / (d2 + 0.3);
+}
+
+// ---------------------------------------------------------------- materials
+float bumpF(vec3 q) { return vnoise(q * 15.0) * 0.6 + vnoise(q * 37.0) * 0.32; }
+
+vec3 eyeAlbedo(vec3 ne, vec3 look, float pup, float slit, out float pupilMask) {
+  vec3 up = abs(look.y) < 0.95 ? vec3(0, 1, 0) : vec3(1, 0, 0);
+  vec3 ux = normalize(cross(up, look));
+  vec3 uy = cross(look, ux);
+  vec2 e = vec2(dot(ne, ux), dot(ne, uy));
+  float fr = dot(ne, look);
+  float r = fr > 0.0 ? length(e) : 2.0 - length(e);
+  float th = atan(e.y, e.x);
+  const float IR = 0.60;
+
+  // sclera: tallow, bloodshot toward the root
+  float vn = fbm(ne * 5.5 + 3.0);
+  float vein = pow(1.0 - abs(2.0 * vn - 1.0), 9.0);
+  vec3 col = mix(vec3(0.66, 0.60, 0.48), vec3(0.50, 0.26, 0.22), smoothstep(0.6, 1.25, r));
+  col = mix(col, vec3(0.42, 0.03, 0.04), vein * smoothstep(IR * 0.85, 1.0, r) * 0.9);
+
+  // iris: milky violet-grey fibres, dark limbal ring, thin arterial collarette
+  float rn = r / IR;
+  float fib = vnoise(vec3(th * 9.0, rn * 5.0, 1.0)) * 0.6 + vnoise(vec3(th * 23.0, rn * 2.0, 7.0)) * 0.4;
+  vec3 iris = mix(vec3(0.56, 0.50, 0.36), vec3(0.20, 0.13, 0.25), smoothstep(0.30, 0.90, rn + (fib - 0.5) * 0.6));
+  iris *= 0.40 + 0.85 * fib;
+  iris = mix(iris, vec3(0.03, 0.015, 0.035), smoothstep(0.70, 1.0, rn));
+  float irisM = 1.0 - smoothstep(0.97, 1.04, rn);
+
+  // pupil: horizontal bar on the big eye, round on the others
+  // pupil
+  vec2 en = e / IR;
+  float pd;
+  if (slit > 0.5) {
+    // upright slit that pinches down to a string of pinholes
+    float w = mix(0.46, 0.022, pup);
+    pd = (length(en / vec2(w, 0.60)) - 1.0) * w;
+    float bd = min(min(length(en - vec2(0.0, -0.43)) - 0.075, length(en - vec2(0.01, -0.14)) - 0.060),
+                   min(length(en - vec2(-0.01, 0.16)) - 0.095, length(en - vec2(0.0, 0.44)) - 0.062));
+    pd = smin(pd, bd, 0.06);
+  } else {
+    pd = length(en) - mix(0.58, 0.24, pup);
+  }
+  pupilMask = (1.0 - smoothstep(-0.03, 0.03, pd)) * step(0.0, fr);
+  float coll = smoothstep(0.0, 0.05, pd) * (1.0 - smoothstep(0.05, 0.22, pd));
+  iris = mix(iris, vec3(0.50, 0.05, 0.04), coll * 0.55);
+  col = mix(col, iris, irisM);
+  col = mix(col, vec3(0.006, 0.004, 0.006), pupilMask);
+  return col;
+}
+
+void main() {
+  vec2 fc = gl_FragCoord.xy;
+  vec2 uv = (2.0 * fc - uRes) / uRes.y;
+  vec3 ro = uRo;
+  vec3 rd = normalize(uCam * vec3(uv, uFocal));
+  float jit = fract(52.9829189 * fract(dot(fc, vec2(0.06711056, 0.00583715))) + uSeed * 0.61803);
+
+  // per-frame creature constants
+  gEyeC = EYE_C + vec3(0.0, 0.0, 0.07 * uPulse.z);
+  vec3 lk = normalize(toLocal(uLook) - gEyeC);
+  lk.z = max(lk.z, 0.52);
+  gLookL = normalize(lk);
+  {
+    vec4 T = TEND[0];
+    vec2 o = tendOff(T, 1.0);
+    gTip = vec3(0.1 + T.x + o.x, -1.05 - T.z * (1.0 - 0.3 * uState.z) - 0.03, 0.1 + T.y + o.y + 0.04);
+  }
+
+  // ---------------- march
+  float t = 0.0, tHit = -1.0;
+  vec2 bt = cylT(ro, rd, 2.35);
+  if (bt.y > 0.0) {
+    t = max(bt.x, 0.1);
+    for (int i = 0; i < 84; i++) {
+      float d = map(ro + rd * t);
+      if (d < 0.0012 * t) { tHit = t; break; }
+      t += d * 0.88;
+      if (t > bt.y) break;
+    }
+  }
+
+  vec3 col = vec3(0.0);
+  float tScene = 14.0;
+  vec3 V = -rd;
+
+  if (tHit > 0.0) {
+    tScene = tHit;
+    vec3 p = ro + rd * tHit;
+    vec3 n = calcN(p, tHit);
+    map(p);
+    float dFlesh = gFlesh, dRib = gRib, dCut = gCut, dEye = gEyeD, eyeId = gEyeId, dSkin = gSkin, dMem = gMem, dSin = gSin;
+    vec3 q = toLocal(p);
+    bool isEye = dEye < smin(dFlesh, dRib, 0.07) + 1e-4;
+
+    vec3 L; float ld;
+    float beam = beamAt(p, L, ld);
+    float sh = beam > 0.002 ? shadow(p + n * 0.012, L, 0.03, ld) : 1.0;
+    float ao = calcAO(p, n);
+    // thinness: how quickly do we leave the body going inward
+    float thin = clamp(1.0 + map(p - n * 0.16) / 0.16, 0.0, 1.0);
+
+    vec3 alb, emis = vec3(0.0);
+    float wet, rough, sss;
+    vec3 nb = n;
+    float pupilMask = 0.0;
+    vec3 lookW = vec3(0, 0, 1);
+
+    if (isEye) {
+      vec3 c, look; float slit = 0.0;
+      if (eyeId < 1.5) { c = gEyeC; look = gLookL; slit = 1.0; }
+      else if (eyeId > 6.5) {
+        c = gTip;
+        look = normalize(vec3(0.0, -0.75, 0.66) * 1.2 + normalize(toLocal(uLook) - c));
+      } else {
+        int i = int(eyeId) - 2;
+        c = SE[i].xyz + SN[i] * SE[i].w * (0.72 - 1.0 * uBlink[i]);
+        look = normalize(SN[i] * 1.15 + normalize(toLocal(uLookS[i]) - c));
+      }
+      vec3 ne = normalize(q - c);
+      alb = eyeAlbedo(ne, look, uState.w, slit, pupilMask);
+      lookW = look * uBodyRot;       // local -> world (transpose)
+      wet = 1.3; rough = 200.0; sss = 0.4;
+      // lids cast a soft contact shadow on the ball
+      float lidAO = smoothstep(0.0, 0.07, dFlesh);
+      ao *= 0.35 + 0.65 * lidAO;
+    } else {
+      float ribW = smoothstep(-0.02, 0.03, dFlesh - dRib);
+      float n1 = fbm(q * 2.3 + 7.0);
+      float n2 = fbm(q * 6.0 + n1 * 2.0);
+      // skin: tallow going livid
+      vec3 tallow = vec3(0.66, 0.57, 0.45);
+      vec3 bruise = vec3(0.31, 0.17, 0.33);
+      alb = mix(tallow, bruise, smoothstep(0.38, 0.68, n1));
+      alb = mix(alb, bruise * 0.85, smoothstep(-0.2, -1.7, q.y) * 0.65);      // lividity pools downward
+      alb = mix(alb, vec3(0.50, 0.40, 0.42), smoothstep(1.0, 2.4, q.y) * 0.6);
+      float vein = pow(1.0 - abs(2.0 * n2 - 1.0), 10.0);
+      alb = mix(alb, vec3(0.17, 0.10, 0.29), vein * 0.62);
+      float pores = vnoise(q * 42.0);
+      alb *= 0.86 + 0.24 * pores;
+      // creases hold darker, redder tissue
+      float crease = smoothstep(0.0, 0.03, dFlesh - dSkin);
+      // mucosa in and around the slit
+      float inner = smoothstep(0.10, -0.03, dCut);
+      float lips = smoothstep(0.34, 0.02, dCut);
+      alb = mix(alb, vec3(0.50, 0.24, 0.27), lips * 0.45);
+      alb = mix(alb, vec3(0.115, 0.022, 0.04), inner * 0.95);
+      alb *= mix(1.0, 0.4, smoothstep(-0.02, -0.26, dCut));
+      float sinew = smoothstep(0.03, 0.0, dSin) * inner;
+      alb = mix(alb, vec3(0.62, 0.50, 0.40), sinew * 0.8);
+      alb *= 1.0 - 0.45 * crease;
+      // sore rims round the small eyes
+      float er = smoothstep(0.085, 0.0, dEye);
+      alb = mix(alb, vec3(0.50, 0.11, 0.12), er * 0.75);
+      // tendril tips flush dark
+      alb = mix(alb, vec3(0.40, 0.11, 0.17), smoothstep(-1.5, -3.0, q.y) * 0.7);
+      wet = 0.55 + 0.45 * smoothstep(0.3, 0.7, fbm(q * 3.1 + 19.0)) + inner * 0.5;
+      rough = mix(50.0, 170.0, clamp(wet - 0.3, 0.0, 1.0));
+      sss = 0.75;
+
+      // cartilage
+      float tip = smoothstep(0.10, 0.75, dFlesh);
+      vec3 cart = mix(vec3(0.80, 0.76, 0.66), vec3(0.33, 0.20, 0.15), tip * tip);
+      cart *= 0.85 + 0.3 * vnoise(q * vec3(30.0, 60.0, 30.0));
+      // webbing: skin-thin, veined, lets the torch through
+      float memW = ribW * smoothstep(0.012, 0.0, dMem);
+      float mv = pow(1.0 - abs(2.0 * fbm(q * 7.0 + 3.0) - 1.0), 7.0);
+      vec3 memc = mix(vec3(0.70, 0.46, 0.42), vec3(0.34, 0.10, 0.20), mv * 0.8);
+      cart = mix(cart, memc, memW);
+      alb = mix(alb, cart, ribW);
+      wet = mix(wet, 0.75, ribW);
+      rough = mix(rough, 120.0, ribW);
+      sss = mix(sss, 1.0 + 0.8 * memW, ribW);
+
+      // micro relief (pores, slime) – bends the shading normal only
+      float e = 0.011;
+      float b0 = bumpF(q);
+      vec3 g = vec3(bumpF(q + vec3(e, 0, 0)) - b0, bumpF(q + vec3(0, e, 0)) - b0, bumpF(q + vec3(0, 0, e)) - b0) / e;
+      g = g * uBodyRot;
+      g -= n * dot(n, g);
+      nb = normalize(n - g * mix(0.034, 0.012, ribW));
+
+      // heart-light: something red throbs behind the eye
+      float hd = length(q - vec3(0.0, -0.15, 0.2));
+      float hglow = uPulse.x * (0.25 + 0.75 * uPulse.z) * smoothstep(1.25, 0.25, hd);
+      emis = vec3(0.95, 0.07, 0.03) * hglow * (inner * 0.45 + thin * 0.10 + lips * 0.04) * (0.3 + 0.7 * ao);
+    }
+
+    // ---- torch
+    vec3 Hh = normalize(L + V);
+    float ndl = dot(nb, L);
+    float ndv = max(dot(nb, V), 0.0);
+    float ndh = max(dot(nb, Hh), 0.0);
+    float dH = clamp(ndl, 0.0, 1.0);
+    const float wrap = 0.5;
+    float dW = clamp((ndl + wrap) / (1.0 + wrap), 0.0, 1.0);
+    vec3 sssTint = vec3(0.92, 0.24, 0.15);
+    vec3 lit = alb * dH * sh;
+    lit += alb * sssTint * (dW - dH) * sss * (0.35 + 0.65 * sh) * 0.55;       // bleeding terminator
+    lit += alb * sssTint * thin * sss * 0.22 * (0.3 + 0.7 * sh) * (0.35 + 0.65 * dW);   // thin parts glow through
+    float F = 0.07 + 0.93 * pow(1.0 - max(dot(Hh, V), 0.0), 5.0);
+    float spec = (rough + 8.0) / 25.0 * pow(ndh, rough) + 0.5 * pow(ndh, 18.0);
+    spec += 9.0 * pow(max(dot(n, Hh), 0.0), 380.0) * clamp(wet - 0.35, 0.0, 1.0);   // film of slime over the pores
+    spec *= wet * F * sh * smoothstep(-0.05, 0.1, ndl);
+    col = (lit * mix(ao, 1.0, 0.25) + vec3(spec) * (0.5 + 0.5 * ao)) * beam * LIGHTCOL;
+
+    // red-eye: pupils throw the torch straight back
+    if (pupilMask > 0.0) {
+      float retro = pow(max(dot(L, V), 0.0), 10.0) * pow(max(dot(lookW, V), 0.0), 10.0);
+      col += vec3(0.95, 0.07, 0.03) * pupilMask * retro * beam * 0.07;
+    }
+
+    // ---- faint cold seep from above/behind: just enough to find the silhouette
+    vec3 Lb = normalize(vec3(-0.45, 0.75, -0.55));
+    float rim = pow(1.0 - ndv, 3.0) * clamp(dot(n, Lb) * 0.6 + 0.4, 0.0, 1.0);
+    col += (alb * 0.35 + 0.1) * vec3(0.10, 0.20, 0.24) * rim * 0.34 * ao;
+    col += alb * sssTint * thin * clamp(dot(-n, Lb) * 0.5 + 0.5, 0.0, 1.0) * 0.012;
+    col += vec3(0.010, 0.016, 0.020) * alb * ao * (0.5 + 0.5 * n.y);
+    col += emis;
+    col += alb * ao * uAmb * (0.55 + 0.45 * n.y) + alb * uAmb * 0.3 * max(dot(n, V), 0.0);
+  } else if (rd.z < -0.02) {
+    // ---- wet wall behind it: catches the pool of light and its shadow
+    float tw = (WALLZ - ro.z) / rd.z;
+    tScene = tw;
+    vec3 pw = ro + rd * tw;
+    vec3 L; float ld;
+    float beam = beamAt(pw, L, ld);
+    if (beam > 0.003) {
+      vec3 wp = vec3(pw.xy * 1.1, 1.0);
+      float w0 = fbm(wp);
+      float wx = fbm(wp + vec3(0.03, 0.0, 0.0)) - w0;
+      float wy = fbm(wp + vec3(0.0, 0.03, 0.0)) - w0;
+      vec3 n = normalize(vec3(-wx * 22.0, -wy * 22.0, 1.0));
+      float streak = smoothstep(0.52, 0.8, vnoise(vec3(pw.x * 7.0, pw.y * 0.45 + uTime * 0.03, 2.0)));
+      vec3 alb = vec3(0.36, 0.34, 0.33) * (0.3 + 1.4 * w0) * (1.0 - 0.45 * streak);
+      alb = mix(alb, vec3(0.10, 0.06, 0.09), smoothstep(0.45, 0.7, fbm(wp * 0.6 + 5.0)) * 0.6);
+      float sh = 1.0;
+      vec2 ct = cylT(pw, L, 2.35);
+      if (ct.y > 0.0) sh = shadowFar(pw, L, max(ct.x, 0.05), min(ct.y, ld));
+      vec3 Hh = normalize(L + V);
+      float spec = pow(max(dot(n, Hh), 0.0), 90.0) * (0.15 + 1.6 * streak);
+      col = (alb * max(dot(n, L), 0.0) + vec3(spec) * 0.25) * beam * sh * LIGHTCOL;
+    }
+  }
+
+  // ---------------- water / air: extinction, beam in-scatter, drifting motes
+  float tEnd = min(tScene, 12.0);
+  col *= exp(-0.045 * tEnd);
+  {
+    const int FS = 14;
+    float dtf = tEnd / float(FS);
+    float acc = 0.0;
+    for (int i = 0; i < FS; i++) {
+      float tf = (float(i) + jit) * dtf;
+      vec3 x = ro + rd * tf;
+      vec3 L; float ld;
+      float b = beamAt(x, L, ld);
+      if (b > 0.002) {
+        vec3 oc = x - uBodyC;
+        float bb = dot(oc, L);
+        float hh = bb * bb - dot(oc, oc) + 0.62;
+        float occ = bb < 0.0 ? 1.0 - smoothstep(-0.12, 0.18, hh) : 1.0;
+        float dens = 0.15 + 1.2 * vnoise(x * 1.25 + vec3(0.0, -uTime * 0.05, uTime * 0.035));
+        float d2 = ld * ld;
+        acc += b * occ * dens * dtf * d2 / (d2 + 3.0);
+      }
+    }
+    col += acc * 0.0085 * vec3(0.70, 0.90, 0.88) * LIGHTCOL;
+  }
+  if (abs(rd.z) > 0.08) {
+    for (int k = 0; k < 4; k++) {
+      float zl = 2.6 - float(k) * 1.35;
+      float tp = (zl - ro.z) / rd.z;
+      if (tp > 0.2 && tp < tEnd) {
+        vec3 x = ro + rd * tp;
+        float fk = float(k);
+        vec2 g = x.xy * (4.2 + fk * 0.9) + vec2(fk * 17.3, fk * 9.1)
+               + vec2(sin(uTime * 0.11 + fk * 2.0) * 0.6, -uTime * (0.05 + 0.015 * fk));
+        vec2 id = floor(g);
+        vec2 f = fract(g) - 0.5;
+        vec2 h = hash22(id + fk * 31.0);
+        if (h.x > 0.45) {
+          vec2 o = (h - 0.5) * 0.7 + 0.08 * vec2(sin(uTime * 0.6 + h.y * 40.0), cos(uTime * 0.5 + h.x * 40.0));
+          float sz = 0.035 + 0.05 * h.y;
+          float m = smoothstep(sz, 0.0, length(f - o));
+          vec3 L; float ld;
+          col += m * m * beamAt(x, L, ld) * 0.16 * (0.4 + 0.6 * sin(uTime * 1.3 + h.x * 50.0) * 0.5 + 0.3) * LIGHTCOL;
+        }
+      }
+    }
+  }
+
+  // ---------------- grade + tonemap (ACES-ish), gamma, dither
+  col *= 0.95;
+  col = (col * (2.51 * col + 0.03)) / (col * (2.43 * col + 0.59) + 0.14);
+  col = pow(clamp(col, 0.0, 1.0), vec3(0.4545));
+  col = mix(col, col * col * (3.0 - 2.0 * col), 0.25);
+  col += (hash12(fc * 1.37 + uSeed * 13.1) - 0.5) / 255.0 * 2.0;
+  fragColor = vec4(col, 1.0);
+}
+</script>
+
+<script id="fs-post" type="x-shader/x-fragment">#version 300 es
+precision highp float;
+uniform sampler2D uTex;
+uniform vec2  uRes;
+uniform vec2  uTexel;
+uniform float uTime;
+uniform float uHit;
+out vec4 o;
+float h12(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
+void main() {
+  vec2 uv = gl_FragCoord.xy / uRes;
+  vec2 c = uv - 0.5;
+  float r2 = dot(c, c);
+  // lens: chromatic aberration growing toward the edges
+  vec2 dv = c * (0.0035 + 0.024 * r2) * (1.0 + 2.5 * uHit);
+  vec3 col = vec3(texture(uTex, uv + dv).r, texture(uTex, uv).g, texture(uTex, uv - dv).b);
+  // halation round the wet highlights
+  vec3 bl = vec3(0.0);
+  for (int i = 0; i < 10; i++) {
+    float a = float(i) * 2.39996;
+    float rr = sqrt(float(i) + 0.5) * 3.4;
+    bl += max(texture(uTex, uv + vec2(cos(a), sin(a)) * rr * uTexel).rgb - 0.5, 0.0);
+  }
+  col += bl * 0.085 * vec3(1.0, 0.72, 0.58);
+  // vignette
+  float asp = uRes.x / uRes.y;
+  float vg = length(c * vec2(mix(1.0, asp, 0.35), 1.0));
+  col *= mix(0.12, 1.0, smoothstep(0.98, 0.28, vg));
+  // film grain, heavier in the shadows
+  vec2 gp = floor(gl_FragCoord.xy / 1.5);
+  float g = h12(gp + fract(uTime * 7.31) * vec2(917.0, 613.0)) + h12(gp * 1.7 + fract(uTime * 3.17) * vec2(311.0, 733.0)) - 1.0;
+  float lum = dot(col, vec3(0.3, 0.6, 0.1));
+  col += g * (0.05 - 0.03 * lum);
+  col += vec3(0.003, 0.006, 0.008);
+  o = vec4(max(col, 0.0), 1.0);
+}
+</script>
+
+<script>
+(function () {
+'use strict';
+
+var canvas = document.getElementById('c');
+var errBox = document.getElementById('err');
+var dbg = document.getElementById('dbg');
+var Q = new URLSearchParams(location.search);
+
+function fail(msg) {
+  console.error('[abyssal-bloom] ' + msg);
+  errBox.textContent = msg;
+  errBox.style.display = 'flex';
+  canvas.style.display = 'none';
+}
+
+var gl = canvas.getContext('webgl2', { antialias: false, alpha: false, depth: false, stencil: false,
+                                         powerPreference: 'high-performance' });
+if (!gl) {
+  fail('Abyssal Bloom needs WebGL2 to render.\nYour browser or GPU did not provide a WebGL2 context — try a current Chrome, Firefox, Edge or Safari with hardware acceleration enabled.');
+  return;
+}
+
+// ------------------------------------------------------------------ GL setup
+function compile(type, id) {
+  var src = document.getElementById(id).textContent;
+  var s = gl.createShader(type);
+  gl.shaderSource(s, src);
+  gl.compileShader(s);
+  if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) {
+    var log = gl.getShaderInfoLog(s);
+    var numbered = src.split('\n').map(function (l, i) { return (i + 1) + ': ' + l; }).join('\n');
+    console.error('[abyssal-bloom] SHADER COMPILE ERROR in #' + id + '\n' + log + '\n' + numbered);
+    throw new Error('Shader compile failed (' + id + '): ' + log);
+  }
+  return s;
+}
+function program(fsId) {
+  var p = gl.createProgram();
+  gl.attachShader(p, compile(gl.VERTEX_SHADER, 'vs'));
+  gl.attachShader(p, compile(gl.FRAGMENT_SHADER, fsId));
+  gl.linkProgram(p);
+  if (!gl.getProgramParameter(p, gl.LINK_STATUS)) {
+    var log = gl.getProgramInfoLog(p);
+    console.error('[abyssal-bloom] PROGRAM LINK ERROR (' + fsId + ')\n' + log);
+    throw new Error('Program link failed (' + fsId + '): ' + log);
+  }
+  var u = {};
+  var n = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS);
+  for (var i = 0; i < n; i++) {
+    var info = gl.getActiveUniform(p, i);
+    var name = info.name.replace(/\[0\]$/, '');
+    u[name] = gl.getUniformLocation(p, name);
+  }
+  return { p: p, u: u };
+}
+
+var scene, post;
+try { scene = program('fs-scene'); post = program('fs-post'); }
+catch (e) { fail('The shader failed to compile on this GPU.\n' + e.message); return; }
+
+var vao = gl.createVertexArray();
+gl.bindVertexArray(vao);
+var tex = gl.createTexture();
+var fbo = gl.createFramebuffer();
+var texW = 0, texH = 0;
+gl.bindTexture(gl.TEXTURE_2D, tex);
+gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+
+// ------------------------------------------------------------------ resolution
+var fixedRes = parseFloat(Q.get('res')) || 0;
+var PIXEL_BUDGET = 520000;              // internal pixels to aim for before adapting
+var scale = 1, scaleCeil = 1;
+function resize() {
+  var dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+  var w = Math.max(2, Math.round(canvas.clientWidth * dpr));
+  var h = Math.max(2, Math.round(canvas.clientHeight * dpr));
+  if (canvas.width !== w || canvas.height !== h) {
+    canvas.width = w; canvas.height = h;
+    scaleCeil = Math.min(1, Math.sqrt(PIXEL_BUDGET / (w * h)));
+    scale = fixedRes ? Math.min(fixedRes, 1) : Math.min(scale, scaleCeil) || scaleCeil;
+    if (!fixedRes && !resize.done) scale = scaleCeil;
+    resize.done = true;
+  }
+}
+function ensureTarget() {
+  var w = Math.max(16, Math.round(canvas.width * scale));
+  var h = Math.max(16, Math.round(canvas.height * scale));
+  if (w !== texW || h !== texH) {
+    texW = w; texH = h;
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+  }
+}
+window.addEventListener('resize', resize);
+resize();
+
+// ------------------------------------------------------------------ small math
+function clamp(x, a, b) { return x < a ? a : (x > b ? b : x); }
+function sstep(a, b, x) { var t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); }
+function ease(cur, target, rate, dt) { return cur + (target - cur) * (1 - Math.exp(-dt * rate)); }
+function norm(v) { var l = Math.hypot(v[0], v[1], v[2]) || 1; return [v[0] / l, v[1] / l, v[2] / l]; }
+function cross(a, b) { return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]; }
+function dot(a, b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
+
+// ------------------------------------------------------------------ creature + viewer state
+var PIVOT = [0, 4.2, -0.35];
+var FOCAL = 1.8;
+function Gaze(minI, maxI, jit, wander) {
+  return { x: 0, y: 0, z: 5, gx: 0, gy: 0, gz: 5, timer: 0, refr: 0, wand: false,
+           minI: minI, maxI: maxI, jit: jit, wander: wander };
+}
+var S = {
+  t: (parseFloat(Q.get('t')) || 0),
+  mx: 0.2, my: 0.1, hasPointer: false, lastMove: -100, auto: 1,
+  yaw: 0, pitch: 0, drag: false,
+  aim: [0.3, 0.2, 0.4],
+  exposure: 0, cool: 0, open: 0.1, lean: 0, flinch: 0, flinchT: 0, flash: 0,
+  pupil: 0.2, lid: 0.45, lidBlink: 0, nextBlink: 3,
+  heartPhase: 0, heart: 0, breathPhase: 0, breath: 0, beats: 0, dubDone: false,
+  glanceT: 0, nextGlance: 6,
+  gaze: Gaze(0.25, 1.1, 0.12, 0.0),
+  gazeS: [Gaze(0.3, 1.6, 0.5, 0.18), Gaze(0.2, 1.2, 0.6, 0.25), Gaze(0.4, 2.2, 0.5, 0.3),
+          Gaze(0.3, 1.9, 0.6, 0.22), Gaze(0.15, 0.9, 0.7, 0.35)],
+  blink: [0, 0, 0, 0, 0], blinkT: [2, 5, 3.5, 7, 1.5],
+  flicker: 1, flickT: 0, amb: 0,
+  u: {}
+};
+
+function gazeUpdate(g, tx, ty, tz, dt) {
+  g.timer -= dt; g.refr -= dt;
+  var d = Math.hypot(tx - g.gx, ty - g.gy, tz - g.gz);
+  if (g.timer <= 0 || (!g.wand && d > 0.55 && g.refr <= 0)) {
+    g.wand = Math.random() < g.wander && g.timer <= 0;
+    if (g.wand) { g.gx = (Math.random() - 0.5) * 7; g.gy = (Math.random() - 0.6) * 5; g.gz = 2.5; }
+    else {
+      g.gx = tx + (Math.random() - 0.5) * g.jit;
+      g.gy = ty + (Math.random() - 0.5) * g.jit;
+      g.gz = tz;
+    }
+    g.timer = g.minI + Math.random() * (g.maxI - g.minI);
+    g.refr = 0.11 + Math.random() * 0.1;          // the lag before the next catch-up saccade
+  }
+  var k = 1 - Math.exp(-dt * 30);
+  g.x += (g.gx - g.x) * k; g.y += (g.gy - g.y) * k; g.z += (g.gz - g.z) * k;
+}
+
+var onBeat = null, onFlinch = null;   // audio hooks
+
+function sim(dt) {
+  var t = (S.t += dt);
+  var aspect = canvas.width / canvas.height;
+
+  // --- where the viewer is pointing (autopilot takes over when the pointer has gone quiet)
+  var idle = !S.hasPointer || (t - S.lastMove) > 7;
+  S.auto = ease(S.auto, idle ? 1 : 0, idle ? 0.6 : 5, dt);
+  var ax = 0.40 * Math.sin(t * 0.21 + 0.4) + 0.20 * Math.sin(t * 0.53 + 1.3);
+  var ay = 0.02 + 0.36 * Math.sin(t * 0.17 + 0.6) + 0.12 * Math.sin(t * 0.71);
+  var cx = S.mx + (ax - S.mx) * S.auto, cy = S.my + (ay - S.my) * S.auto;
+
+  // --- camera
+  var yaw = S.yaw + 0.10 * Math.sin(t * 0.11) + 0.03 * Math.sin(t * 0.37);
+  var pitch = S.pitch + 0.035 * Math.sin(t * 0.17 + 1.0);
+  var dist = 4.25 + 0.14 * Math.sin(t * 0.13);
+  if (aspect < 1.15) dist *= 1 + (1.15 / aspect - 1) * 0.55;
+  var tgt = [0, -0.58, 0];
+  var ro = [tgt[0] + dist * Math.sin(yaw) * Math.cos(pitch), tgt[1] + dist * Math.sin(pitch), tgt[2] + dist * Math.cos(yaw) * Math.cos(pitch)];
+  var fwd = norm([tgt[0] - ro[0], tgt[1] - ro[1], tgt[2] - ro[2]]);
+  var right = norm(cross(fwd, [0, 1, 0]));
+  var up = cross(right, fwd);
+  // a breath of handheld shake
+  var shx = 0.004 * Math.sin(t * 1.7) + 0.003 * Math.sin(t * 2.9 + 1), shy = 0.004 * Math.sin(t * 1.3 + 2) + 0.002 * Math.sin(t * 3.7);
+  fwd = norm([fwd[0] + right[0] * shx + up[0] * shy, fwd[1] + right[1] * shx + up[1] * shy, fwd[2] + right[2] * shx + up[2] * shy]);
+  right = norm(cross(fwd, [0, 1, 0])); up = cross(right, fwd);
+
+  // --- cursor ray
+  var rd = norm([right[0] * cx + up[0] * cy + fwd[0] * FOCAL, right[1] * cx + up[1] * cy + fwd[1] * FOCAL, right[2] * cx + up[2] * cy + fwd[2] * FOCAL]);
+  var tp = dist * 0.80;
+  var aimT = [ro[0] + rd[0] * tp, ro[1] + rd[1] * tp, ro[2] + rd[2] * tp];
+  for (var i = 0; i < 3; i++) S.aim[i] = ease(S.aim[i], aimT[i], 8, dt);
+
+  // --- torch: held low and to the right, trembling slightly
+  var trm = [0.012 * Math.sin(t * 5.1) + 0.008 * Math.sin(t * 8.3 + 1), 0.010 * Math.sin(t * 4.3 + 2) + 0.008 * Math.sin(t * 9.1)];
+  var tpos = [ro[0] + right[0] * 0.90 - up[0] * 0.72 + fwd[0] * 0.35, ro[1] + right[1] * 0.90 - up[1] * 0.72 + fwd[1] * 0.35, ro[2] + right[2] * 0.90 - up[2] * 0.72 + fwd[2] * 0.35];
+  var tdir = norm([S.aim[0] + right[0] * trm[0] + up[0] * trm[1] - tpos[0], S.aim[1] + right[1] * trm[0] + up[1] * trm[1] - tpos[1], S.aim[2] + right[2] * trm[0] + up[2] * trm[1] - tpos[2]]);
+  // tired batteries
+  S.flickT -= dt;
+  if (S.flickT <= 0) { S.flickT = 0.04 + Math.random() * 0.08; S.flickerT = Math.random() < 0.035 ? 0.72 + Math.random() * 0.2 : 0.97 + Math.random() * 0.06; }
+  S.flicker = ease(S.flicker, S.flickerT || 1, 30, dt);
+
+  // --- body pose: pendulum about a pivot far above
+  var trem = S.flinch * 0.010 * Math.sin(t * 53) + sstep(0.8, 1.0, S.exposure) * 0.0035 * Math.sin(t * 41);
+  var rx = 0.022 * Math.sin(t * 0.37 + 1.0) - 0.135 * S.lean + trem;
+  var rz = 0.034 * Math.sin(t * 0.43) + 0.018 * Math.sin(t * 0.71 + 2.0) + trem * 0.6;
+  var c = Math.cos(rx), s = Math.sin(rx), cb = Math.cos(rz), sb = Math.sin(rz);
+  var Rrows = [[cb, -sb * c, sb * s], [sb, cb * c, -cb * s], [0, s, c]];   // local -> world
+  function toWorld(l) {
+    var v = [l[0] - PIVOT[0], l[1] - PIVOT[1], l[2] - PIVOT[2]];
+    return [dot(Rrows[0], v) + PIVOT[0], dot(Rrows[1], v) + PIVOT[1], dot(Rrows[2], v) + PIVOT[2]];
+  }
+  var eyeW = toWorld([0, -0.18, 0.82]);
+  var bodyW = toWorld([0, -0.15, 0.05]);
+
+  // --- how much of the light is it taking?
+  var te = norm([eyeW[0] - tpos[0], eyeW[1] - tpos[1], eyeW[2] - tpos[2]]);
+  var tb = norm([bodyW[0] - tpos[0], bodyW[1] - tpos[1], bodyW[2] - tpos[2]]);
+  var onEye = sstep(Math.cos(0.17), Math.cos(0.05), dot(tdir, te));
+  var onBody = sstep(Math.cos(0.30), Math.cos(0.12), dot(tdir, tb));
+  var light = Math.max(onEye, 0.55 * onBody);
+  if (S.cool > 0) S.cool -= dt;
+  S.exposure = clamp(S.exposure + dt * (S.cool > 0 ? -0.02 : (light > 0.1 ? light / 10.5 : -0.055)), 0, 1);
+  if (S.exposure >= 1) {
+    S.flinchT = 1; S.exposure = 0.16; S.cool = 5.5; S.flash = 1;
+    if (onFlinch) onFlinch();
+  }
+  S.flinchT = Math.max(0, S.flinchT - dt / 3.2);
+  S.flinch = ease(S.flinch, sstep(0, 0.6, S.flinchT), S.flinchT > S.flinch ? 26 : 2.2, dt);
+  S.flash = Math.max(0, S.flash - dt * 2.2);
+  var ex = S.exposure;
+
+  // --- breath and heart
+  S.breathPhase += dt * (0.19 + 0.26 * ex + 0.5 * S.flinch) * 6.2832;
+  S.breath = Math.sin(S.breathPhase);
+  var bpm = 46 + 62 * ex + 70 * S.flinch;
+  var hp = S.heartPhase + dt * bpm / 60;
+  if (hp >= 1) { hp -= 1; S.dubDone = false; if (onBeat) onBeat(0, 60 / bpm); }
+  if (hp >= 0.30 && !S.dubDone) { S.dubDone = true; if (onBeat) onBeat(1, 60 / bpm); }
+  S.heartPhase = hp;
+  S.heart = Math.exp(-hp * 9) + (hp > 0.3 ? 0.65 * Math.exp(-(hp - 0.3) * 11) : 0);
+
+  // --- posture responses
+  var openT = clamp(0.10 + 0.95 * sstep(0.14, 0.66, ex) + 0.04 * S.breath, 0, 1.1) * (1 - S.flinch);
+  S.open = ease(S.open, openT, openT < S.open && S.flinch > 0.3 ? 18 : 1.1, dt);
+  var leanT = sstep(0.52, 0.97, ex) - 0.75 * S.flinch;
+  S.lean = ease(S.lean, leanT, S.flinch > 0.3 ? 14 : 0.9, dt);
+
+  // lid: slit widens with interest, blinks sideways, clamps shut on a flinch
+  S.nextBlink -= dt;
+  if (S.nextBlink <= 0) { S.nextBlink = 3.5 + Math.random() * 6; S.lidBlink = 1; }
+  S.lidBlink = Math.max(0, S.lidBlink - dt * 5.5);
+  var bl = Math.sin(Math.min(S.lidBlink, 1) * Math.PI);
+  var lidT = (0.44 + 0.56 * sstep(0.04, 0.45, ex)) * (1 - 0.94 * S.flinch) * (1 - 0.9 * bl);
+  S.lid = ease(S.lid, lidT, 16, dt);
+
+  // pupil: fast to pinch, slow to relax
+  var pT = clamp(0.08 + 0.92 * onEye + 0.25 * ex, 0, 1);
+  S.pupil = ease(S.pupil, pT, pT > S.pupil ? 7 : 1.1, dt);
+
+  // --- gaze: at the light, in jumps; sometimes at you instead
+  S.nextGlance -= dt;
+  if (S.nextGlance <= 0) { S.nextGlance = 5 + Math.random() * 7 - 3 * ex; S.glanceT = 0.5 + Math.random() * 0.7 + 1.2 * ex; }
+  S.glanceT -= dt;
+  var lookAtYou = S.glanceT > 0 || ex > 0.72;
+  var lp = dist * 0.6;
+  var lt = lookAtYou ? ro : [ro[0] + rd[0] * lp, ro[1] + rd[1] * lp, ro[2] + rd[2] * lp];
+  gazeUpdate(S.gaze, lt[0], lt[1], lt[2], dt);
+  for (i = 0; i < 5; i++) {
+    gazeUpdate(S.gazeS[i], lt[0], lt[1], lt[2], dt);
+    S.blinkT[i] -= dt;
+    if (S.blinkT[i] <= 0) { S.blinkT[i] = 2 + Math.random() * 8; S.blink[i] = 1.0001; }
+    var bv = S.blink[i];
+    if (bv > 1) bv = 1;                                  // snap shut
+    bv = Math.max(0, bv - dt * 3.2);
+    S.blink[i] = bv;
+  }
+
+  var u = S.u;
+  u.ro = ro; u.cam = [right[0], right[1], right[2], up[0], up[1], up[2], fwd[0], fwd[1], fwd[2]];
+  u.tpos = tpos; u.tdir = tdir;
+  u.bodyRot = [Rrows[0][0], Rrows[0][1], Rrows[0][2], Rrows[1][0], Rrows[1][1], Rrows[1][2], Rrows[2][0], Rrows[2][1], Rrows[2][2]];
+  u.bodyC = bodyW;
+}
+
+// ------------------------------------------------------------------ input
+function setPointer(e) {
+  var r = canvas.getBoundingClientRect();
+  S.mx = (2 * (e.clientX - r.left) - r.width) / r.height;
+  S.my = (r.height - 2 * (e.clientY - r.top)) / r.height;
+  S.hasPointer = true; S.lastMove = S.t;
+}
+var lastX = 0, lastY = 0;
+canvas.addEventListener('pointerdown', function (e) {
+  setPointer(e); S.drag = true; lastX = e.clientX; lastY = e.clientY;
+  canvas.classList.add('drag');
+  try { canvas.setPointerCapture(e.pointerId); } catch (_) {}
+});
+canvas.addEventListener('pointermove', function (e) {
+  setPointer(e);
+  if (S.drag) {
+    S.yaw = clamp(S.yaw - (e.clientX - lastX) * 0.0055, -1.15, 1.15);
+    S.pitch = clamp(S.pitch + (e.clientY - lastY) * 0.004, -0.38, 0.42);
+    lastX = e.clientX; lastY = e.clientY;
+  }
+});
+function endDrag() { S.drag = false; canvas.classList.remove('drag'); }
+canvas.addEventListener('pointerup', endDrag);
+canvas.addEventListener('pointercancel', endDrag);
+canvas.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+
+// ------------------------------------------------------------------ audio (starts only after a click / key)
+var sndBtn = document.getElementById('snd'), sndLbl = sndBtn.querySelector('em');
+var A = { ctx: null, master: null, on: false, wanted: true, nextSq: 4 };
+function sndUI() {
+  sndBtn.classList.toggle('on', A.on);
+  sndBtn.setAttribute('aria-pressed', A.on ? 'true' : 'false');
+  sndLbl.textContent = A.on ? 'sound on' : 'sound off';
+}
+function audioInit() {
+  var AC = window.AudioContext || window.webkitAudioContext;
+  if (!AC) return false;
+  var ctx = A.ctx = new AC();
+  var master = A.master = ctx.createGain();
+  master.gain.value = 0;
+  var comp = ctx.createDynamicsCompressor();
+  comp.threshold.value = -20; comp.ratio.value = 8; comp.attack.value = 0.02; comp.release.value = 0.4;
+  master.connect(comp); comp.connect(ctx.destination);
+
+  // low wet drone: detuned saws under a slowly breathing low-pass
+  var lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 150; lp.Q.value = 1.2;
+  var dg = ctx.createGain(); dg.gain.value = 0.42;
+  [36.71, 36.95, 55.1, 73.2, 110.4].forEach(function (f, i) {
+    var o = ctx.createOscillator(); o.type = i < 4 ? 'sawtooth' : 'triangle'; o.frequency.value = f;
+    var g = ctx.createGain(); g.gain.value = [0.30, 0.30, 0.22, 0.14, 0.10][i];
+    o.connect(g); g.connect(lp); o.start();
+  });
+  lp.connect(dg); dg.connect(master);
+  var l1 = ctx.createOscillator(); l1.frequency.value = 0.07;
+  var l1g = ctx.createGain(); l1g.gain.value = 55; l1.connect(l1g); l1g.connect(lp.frequency); l1.start();
+  A.droneLP = lp;
+
+  // wet movement: brown noise through a wandering band-pass
+  var len = ctx.sampleRate * 4, buf = ctx.createBuffer(1, len, ctx.sampleRate), d = buf.getChannelData(0), last = 0;
+  for (var i = 0; i < len; i++) { var w = Math.random() * 2 - 1; last = (last + 0.02 * w) / 1.02; d[i] = last * 3.5; }
+  for (i = 0; i < 2000; i++) { var k = i / 2000; d[i] *= k; d[len - 1 - i] *= k; }
+  A.noise = buf;
+  var ns = ctx.createBufferSource(); ns.buffer = buf; ns.loop = true;
+  var bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 420; bp.Q.value = 3;
+  var ng = ctx.createGain(); ng.gain.value = 0.55;
+  ns.connect(bp); bp.connect(ng); ng.connect(master); ns.start();
+  var l2 = ctx.createOscillator(); l2.frequency.value = 0.13;
+  var l2g = ctx.createGain(); l2g.gain.value = 230; l2.connect(l2g); l2g.connect(bp.frequency); l2.start();
+  var l3 = ctx.createOscillator(); l3.frequency.value = 0.31;
+  var l3g = ctx.createGain(); l3g.gain.value = 0.25; l3.connect(l3g); l3g.connect(ng.gain); l3.start();
+  A.wetGain = ng;
+  return true;
+}
+function thump(when, f0, gain, dur) {
+  var ctx = A.ctx, o = ctx.createOscillator(), g = ctx.createGain();
+  o.type = 'sine';
+  o.frequency.setValueAtTime(f0, when);
+  o.frequency.exponentialRampToValueAtTime(f0 * 0.42, when + dur * 0.7);
+  g.gain.setValueAtTime(0.0001, when);
+  g.gain.linearRampToValueAtTime(gain, when + 0.018);
+  g.gain.exponentialRampToValueAtTime(0.0001, when + dur);
+  o.connect(g); g.connect(A.master);
+  o.start(when); o.stop(when + dur + 0.05);
+}
+function squelch(gain, f0, f1, dur) {
+  var ctx = A.ctx, when = ctx.currentTime + 0.02;
+  var ns = ctx.createBufferSource(); ns.buffer = A.noise; ns.loop = true;
+  var bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.Q.value = 7;
+  bp.frequency.setValueAtTime(f0, when);
+  bp.frequency.exponentialRampToValueAtTime(f1, when + dur);
+  var g = ctx.createGain();
+  g.gain.setValueAtTime(0.0001, when);
+  g.gain.linearRampToValueAtTime(gain, when + dur * 0.25);
+  g.gain.exponentialRampToValueAtTime(0.0001, when + dur);
+  ns.connect(bp); bp.connect(g); g.connect(A.master);
+  ns.start(when, Math.random() * 3); ns.stop(when + dur + 0.05);
+}
+onBeat = function (which, period) {
+  if (!A.on || !A.ctx) return;
+  var now = A.ctx.currentTime + 0.01;
+  var g = 0.34 + 0.22 * S.exposure;
+  if (which === 0) thump(now, 74, g, Math.min(0.30, period * 0.4));
+  else thump(now, 62, g * 0.62, Math.min(0.24, period * 0.32));
+};
+onFlinch = function () {
+  if (!A.on || !A.ctx) return;
+  squelch(1.6, 700, 130, 0.9);
+  thump(A.ctx.currentTime + 0.03, 52, 0.5, 0.7);
+};
+function audioSet(on) {
+  if (on && !A.ctx) { if (!audioInit()) { sndLbl.textContent = 'no audio'; return; } }
+  if (!A.ctx) return;
+  A.on = on;
+  if (on && A.ctx.state === 'suspended') A.ctx.resume();
+  var now = A.ctx.currentTime;
+  A.master.gain.cancelScheduledValues(now);
+  A.master.gain.setValueAtTime(A.master.gain.value, now);
+  A.master.gain.linearRampToValueAtTime(on ? 0.5 : 0, now + (on ? 3.0 : 0.4));
+  sndUI();
+}
+var firstGesture = true;
+function gesture() {
+  if (!firstGesture) return;
+  firstGesture = false;
+  if (A.wanted) audioSet(true);
+}
+sndBtn.addEventListener('click', function (e) {
+  e.stopPropagation();
+  if (firstGesture) { firstGesture = false; audioSet(true); return; }
+  A.wanted = !A.on; audioSet(!A.on);
+});
+window.addEventListener('pointerdown', function (e) { if (e.target !== sndBtn && !sndBtn.contains(e.target)) gesture(); });
+window.addEventListener('keydown', function (e) {
+  if (e.key === 'm' || e.key === 'M') { if (firstGesture) { firstGesture = false; audioSet(true); } else { A.wanted = !A.on; audioSet(!A.on); } }
+  else gesture();
+  if (e.key === 'l' || e.key === 'L') S.amb = S.amb ? 0 : 0.5;     // house lights, for inspecting the model
+});
+function audioTick(dt) {
+  if (!A.on || !A.ctx) return;
+  var now = A.ctx.currentTime;
+  A.droneLP.Q.setTargetAtTime(1.2 + 5 * S.exposure, now, 0.5);
+  A.nextSq -= dt * (1 + 2 * S.exposure);
+  if (A.nextSq <= 0) {
+    A.nextSq = 3 + Math.random() * 7;
+    var f = 500 + Math.random() * 900;
+    squelch(0.35 + Math.random() * 0.3, f, f * (0.3 + Math.random() * 0.3), 0.18 + Math.random() * 0.3);
+  }
+}
+
+// ------------------------------------------------------------------ frame loop
+var hint = document.getElementById('hint');
+setTimeout(function () { hint.classList.add('on'); }, 1200);
+setTimeout(function () { hint.classList.remove('on'); }, 11000);
+
+var showDbg = Q.has('debug');
+var lastNow = 0, frame = 0, acc = 0, accN = 0, goodFor = 0, holdUp = 0;
+
+function draw() {
+  ensureTarget();
+  var u = S.u, su = scene.u;
+  gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+  gl.viewport(0, 0, texW, texH);
+  gl.useProgram(scene.p);
+  gl.uniform2f(su.uRes, texW, texH);
+  gl.uniform1f(su.uTime, S.t);
+  gl.uniform1f(su.uSeed, (frame % 251) + 1);
+  gl.uniform3fv(su.uRo, u.ro);
+  gl.uniformMatrix3fv(su.uCam, false, u.cam);
+  gl.uniform1f(su.uFocal, FOCAL);
+  gl.uniform3fv(su.uTorchPos, u.tpos);
+  gl.uniform3fv(su.uTorchDir, u.tdir);
+  gl.uniform1f(su.uTorchI, 21 * S.flicker);
+  gl.uniform1f(su.uAmb, S.amb);
+  gl.uniform3f(su.uLook, S.gaze.x, S.gaze.y, S.gaze.z);
+  var ls = [], bl = [];
+  for (var i = 0; i < 5; i++) {
+    ls.push(S.gazeS[i].x, S.gazeS[i].y, S.gazeS[i].z);
+    var b = S.blink[i]; b = b * b * (3 - 2 * b);
+    bl.push(Math.max(b, S.flinch));
+  }
+  gl.uniform3fv(su.uLookS, ls);
+  gl.uniform1fv(su.uBlink, bl);
+  gl.uniform4f(su.uState, S.open, S.lean, S.flinch, S.pupil);
+  gl.uniform4f(su.uPulse, S.heart, S.breath, S.exposure, S.lid);
+  gl.uniformMatrix3fv(su.uBodyRot, false, u.bodyRot);
+  gl.uniform3fv(su.uBodyC, u.bodyC);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  gl.viewport(0, 0, canvas.width, canvas.height);
+  gl.useProgram(post.p);
+  gl.activeTexture(gl.TEXTURE0);
+  gl.bindTexture(gl.TEXTURE_2D, tex);
+  gl.uniform1i(post.u.uTex, 0);
+  gl.uniform2f(post.u.uRes, canvas.width, canvas.height);
+  gl.uniform2f(post.u.uTexel, 1 / canvas.width, 1 / canvas.height);
+  gl.uniform1f(post.u.uTime, S.t);
+  gl.uniform1f(post.u.uHit, S.flash);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+  frame++;
+}
+
+function adapt(ms) {
+  if (fixedRes) return;
+  acc += ms; accN++;
+  if (accN < 24) return;
+  var avg = acc / accN; acc = 0; accN = 0;
+  holdUp -= 1;
+  if (avg > 23 && scale > 0.3) {                 // under ~43 fps: step the internal resolution down
+    scale = Math.max(0.3, scale * (avg > 40 ? 0.72 : 0.86));
+    goodFor = 0; holdUp = 12;
+  } else if (avg < 17.6 && scale < scaleCeil && holdUp <= 0) {
+    if (++goodFor >= 5) { scale = Math.min(scaleCeil, scale * 1.1); goodFor = 0; holdUp = 20; }
+  } else goodFor = 0;
+}
+
+function loop(now) {
+  requestAnimationFrame(loop);
+  var ms = lastNow ? now - lastNow : 16.7;
+  lastNow = now;
+  resize();
+  var dt = Math.min(ms / 1000, 0.1);
+  sim(dt);
+  audioTick(dt);
+  draw();
+  if (ms < 400) adapt(ms);
+  if (showDbg && frame % 15 === 0) dbg.textContent = texW + 'x' + texH + '  ' + ms.toFixed(1) + 'ms  exp ' + S.exposure.toFixed(2);
+}
+
+document.addEventListener('visibilitychange', function () { lastNow = 0; });
+canvas.addEventListener('webglcontextlost', function (e) { e.preventDefault(); fail('The WebGL context was lost. Reload the page to wake it again.'); });
+
+// test / tuning hook: advance the simulation without rendering
+window.__bloom = { S: S, warp: function (sec) { for (var i = 0, n = Math.round(sec * 60); i < n; i++) sim(1 / 60); }, draw: draw, sim: sim };
+
+sim(1 / 60);
+requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>

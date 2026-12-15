@@ -67,6 +67,10 @@ p, h1, h2, ol { margin: 0; padding: 0; }
   box-shadow: 0 0 0 1px #0b0510, 0 30px 80px rgba(0, 0, 0, .6);
 }
 @media (max-width: 520px) { #book { width: 100vw; height: 100dvh; } }
+/* A squat window (a phone on its side, a short iframe): keep the upright page
+   and shrink it to fit, rather than squeezing the layout. Set by fit() in main.mjs. */
+#desk { overflow: hidden; overflow: clip; }
+#book.squat { position: absolute; left: 50%; top: 50%; width: var(--fit-w, 400px); height: 640px; margin: -320px 0 0 calc(var(--fit-w, 400px) / -2); transform: scale(var(--fit, 1)); transform-origin: 50% 50%; }
 
 #grain { position: absolute; inset: 0; pointer-events: none; z-index: 60; background-image: var(--grain); background-size: 256px 256px; opacity: .6; }
 

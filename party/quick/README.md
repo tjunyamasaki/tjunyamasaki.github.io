@@ -80,6 +80,7 @@ Reliable, ordered (the default channel):
 | host to all | `{t:'done', r, id}` | player `id` has reported for round `r` (ticks them off in the rival strip) |
 | player to host | `{t:'r', r, d}` | my result for round `r`, sent once |
 | player to host | `{t:'start'}`, `{t:'set', length, bots}`, `{t:'again'}` | lobby and podium controls. Ignored unless they come from the host. |
+| player to host | `{t:'sync'}` | "send me the snapshot again". A safety net: a guest that has joined but has not seen a snapshot within a second asks for one. Rate limited. |
 
 Fast, unordered, lossy (`{fast: true}`):
 
@@ -142,7 +143,8 @@ node --test party/quick/tests/*.test.mjs
 range), result validation, judging and ranking for every challenge, ties, the perfect bonus
 and the double final. `game.test.mjs` drives the host state machine with a fake clock and a
 fake room: scheduling, one report per player, late and implausible reports, no-shows at the
-deadline, dropped players, bots, rejoin snapshots, host-only controls and play again.
+deadline, dropped players, bots, rejoin snapshots, snapshot re-requests, host-only controls and
+play again.
 
 For a quick manual multiplayer check on one machine, open
 `party/quick/?signal=local` in two or three tabs of the same browser.

@@ -295,3 +295,26 @@ test('bots are beatable and beat each other: no one personality wins everything'
   assert.ok(Object.keys(wins).length >= 4, `at least four different bots win matches: ${JSON.stringify(wins)}`);
   assert.ok(Math.max(...Object.values(wins)) <= matches * 0.6, `nobody dominates: ${JSON.stringify(wins)}`);
 });
+
+test('sync: anyone seated can ask for the snapshot again, strangers cannot, and it is rate limited', () => {
+  const h = harness({ humans: 2, bots: 1 });
+  h.game.intent({ t: 'sync' }, 'g1');
+  assert.equal(h.direct.length, 1);
+  assert.equal(h.direct[0].id, 'g1');
+  assert.equal(h.direct[0].msg.t, 'S');
+  assert.equal(h.direct[0].msg.phase, 'lobby');
+  h.game.intent({ t: 'sync' }, 'g1'); // too soon
+  h.game.intent({ t: 'sync' }, 'nobody');
+  assert.equal(h.direct.length, 1);
+  h.clock.t += 500;
+  h.game.intent({ t: 'sync' }, 'g1');
+  assert.equal(h.direct.length, 2);
+  // mid-round the reply is the scheduled round, complete
+  h.game.intent({ t: 'start' }, 'h');
+  h.clock.t += 500;
+  h.game.intent({ t: 'sync' }, 'g1');
+  const last = h.direct.at(-1).msg;
+  assert.equal(last.phase, 'round');
+  assert.ok(last.match.round.startAt > h.clock.t);
+  assert.ok(last.match.round.params);
+});

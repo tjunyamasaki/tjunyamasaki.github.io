@@ -775,6 +775,19 @@ document.addEventListener('visibilitychange', () => {
   book.classList.toggle('paused', hidden);
   if (hidden) audio.pause(); else { audio.resume(); render(); }
 });
+// Squat windows get the upright page, scaled down (see #book.squat in style.css).
+function fit() {
+  const w = window.innerWidth; const h = window.innerHeight;
+  const squat = h < 540 && h > 0;
+  book.classList.toggle('squat', squat);
+  if (!squat) return;
+  const scale = h / 640;
+  book.style.setProperty('--fit', scale.toFixed(4));
+  book.style.setProperty('--fit-w', `${Math.round(Math.min(400, w / scale))}px`);
+}
+window.addEventListener('resize', fit);
+fit();
+
 // No pinch or double-tap zoom, no rubber-banding, no context menu mid-heist.
 document.addEventListener('gesturestart', (event) => event.preventDefault());
 document.addEventListener('contextmenu', (event) => { if (!(event.target instanceof HTMLInputElement)) event.preventDefault(); });

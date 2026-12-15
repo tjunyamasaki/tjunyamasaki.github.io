@@ -99,6 +99,7 @@ export function createGame({ players, broadcast, sendTo = () => {}, now, random 
   let allInAt = 0;
 
   const snapshot = () => ({ t: 'S', phase: state.phase, settings: state.settings, match: state.match });
+  const lastSync = new Map();
   const publish = () => broadcast(snapshot());
   const seed32 = () => Math.floor(random() * 4294967296) >>> 0;
 
@@ -277,6 +278,13 @@ export function createGame({ players, broadcast, sendTo = () => {}, now, random 
       case 'again':
         if (sender.host && state.phase === 'podium') toLobby();
         break;
+      case 'sync': { // a player who has no snapshot (it joined, but the first one never arrived) asks again
+        const t = now();
+        if (t - (lastSync.get(from) ?? -Infinity) < 400) return;
+        lastSync.set(from, t);
+        sendTo(from, snapshot());
+        break;
+      }
       case 'r': report(from, msg); break;
       case 'p': noteProgress(from, msg); break;
       default:

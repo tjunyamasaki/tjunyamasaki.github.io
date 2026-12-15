@@ -661,6 +661,15 @@ async function hostRoom() {
   } finally { busy(false); }
 }
 
+/** Safety net: the host sends a snapshot to every joiner, but if that one message is missed, ask for it. */
+function askForState(n) {
+  setTimeout(() => {
+    if (S || room.mode !== 'guest') return;
+    room.send({ t: 'sync' });
+    if (n < 6) askForState(n + 1);
+  }, 900 + n * 600);
+}
+
 async function joinRoom(code, auto = false) {
   if (!auto) audio.unlock(); // (an automatic rejoin is not a user gesture)
   busy(true, auto ? `REJOINING ROOM ${code}...` : `JOINING ROOM ${String(code).toUpperCase()}...`);
@@ -672,6 +681,7 @@ async function joinRoom(code, auto = false) {
     store.set('sessionStorage', REJOIN_KEY, { code: room.code, name: who.name, f: me.f, c: me.c });
     showError('');
     render();
+    askForState(0);
   } catch (error) {
     store.del('sessionStorage', REJOIN_KEY);
     busy(false);

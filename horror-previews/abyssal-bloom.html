@@ -361,7 +361,7 @@ float beamAt(vec3 x, out vec3 L, out float ld) {
 }
 
 // ---------------------------------------------------------------- materials
-float bumpF(vec3 q) { return vnoise(q * 15.0) * 0.6 + vnoise(q * 37.0) * 0.32; }
+float bumpF(vec3 q) { return vnoise(q * 13.0) * 0.6 + vnoise(q * 41.0) * 0.36; }
 
 vec3 eyeAlbedo(vec3 ne, vec3 look, float pup, float slit, out float pupilMask) {
   vec3 up = abs(look.y) < 0.95 ? vec3(0, 1, 0) : vec3(1, 0, 0);
@@ -504,7 +504,7 @@ void main() {
       float inner = smoothstep(0.10, -0.03, dCut);
       float lips = smoothstep(0.34, 0.02, dCut);
       alb = mix(alb, vec3(0.50, 0.24, 0.27), lips * 0.45);
-      alb = mix(alb, vec3(0.115, 0.022, 0.04), inner * 0.95);
+      alb = mix(alb, vec3(0.095, 0.02, 0.036), inner * 0.95);
       alb *= mix(1.0, 0.4, smoothstep(-0.02, -0.26, dCut));
       float sinew = smoothstep(0.03, 0.0, dSin) * inner;
       alb = mix(alb, vec3(0.62, 0.50, 0.40), sinew * 0.8);
@@ -538,7 +538,7 @@ void main() {
       vec3 g = vec3(bumpF(q + vec3(e, 0, 0)) - b0, bumpF(q + vec3(0, e, 0)) - b0, bumpF(q + vec3(0, 0, e)) - b0) / e;
       g = g * uBodyRot;
       g -= n * dot(n, g);
-      nb = normalize(n - g * mix(0.034, 0.012, ribW));
+      nb = normalize(n - g * mix(0.040, 0.012, ribW));
 
       // heart-light: something red throbs behind the eye
       float hd = length(q - vec3(0.0, -0.15, 0.2));
@@ -559,8 +559,8 @@ void main() {
     lit += alb * sssTint * (dW - dH) * sss * (0.35 + 0.65 * sh) * 0.55;       // bleeding terminator
     lit += alb * sssTint * thin * sss * 0.22 * (0.3 + 0.7 * sh) * (0.35 + 0.65 * dW);   // thin parts glow through
     float F = 0.07 + 0.93 * pow(1.0 - max(dot(Hh, V), 0.0), 5.0);
-    float spec = (rough + 8.0) / 25.0 * pow(ndh, rough) + 0.5 * pow(ndh, 18.0);
-    spec += 9.0 * pow(max(dot(n, Hh), 0.0), 380.0) * clamp(wet - 0.35, 0.0, 1.0);   // film of slime over the pores
+    float spec = 2.4 * (rough + 8.0) / 25.0 * pow(ndh, rough) + 0.6 * pow(ndh, 16.0);
+    spec += 16.0 * pow(max(dot(normalize(mix(n, nb, 0.35)), Hh), 0.0), 320.0) * clamp(wet - 0.3, 0.0, 1.0);   // film of slime over the pores
     spec *= wet * F * sh * smoothstep(-0.05, 0.1, ndl);
     col = (lit * mix(ao, 1.0, 0.25) + vec3(spec) * (0.5 + 0.5 * ao)) * beam * LIGHTCOL;
 
@@ -1151,7 +1151,7 @@ function draw() {
   gl.uniform1f(su.uFocal, FOCAL);
   gl.uniform3fv(su.uTorchPos, u.tpos);
   gl.uniform3fv(su.uTorchDir, u.tdir);
-  gl.uniform1f(su.uTorchI, 21 * S.flicker);
+  gl.uniform1f(su.uTorchI, 18.5 * S.flicker);
   gl.uniform1f(su.uAmb, S.amb);
   gl.uniform3f(su.uLook, S.gaze.x, S.gaze.y, S.gaze.z);
   var ls = [], bl = [];

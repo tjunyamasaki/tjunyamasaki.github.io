@@ -40,6 +40,12 @@ const store = {
   get(key) { try { return localStorage.getItem(key); } catch { return null; } },
   set(key, value) { try { localStorage.setItem(key, value); } catch { /* private mode */ } },
 };
+// A guest who reloads mid-game goes straight back to their seat: the room code
+// is kept for this tab only (the transport keeps the seat token the same way).
+const session = {
+  get() { try { return JSON.parse(sessionStorage.getItem('mochi-session') || 'null'); } catch { return null; } },
+  set(value) { try { if (value) sessionStorage.setItem('mochi-session', JSON.stringify(value)); else sessionStorage.removeItem('mochi-session'); } catch { /* ignore */ } },
+};
 const el = (tag, className, text) => {
   const node = document.createElement(tag);
   if (className) node.className = className;
@@ -83,8 +89,19 @@ function showScreen(next) {
     endAim(false);
     stage?.resetCast();
     if (next !== 'menu' && !wakeOff) wakeOff = keepAwake();
+    snapNext = true;
   }
-  layoutStage(true);
+  scheduleLayout();
+}
+
+// The dioramas are framed inside a gap in the DOM layout, so the stage is laid
+// out after the DOM has been filled in, never mid-update.
+let snapNext = true;
+let layoutQueued = false;
+function scheduleLayout() {
+  if (layoutQueued) return;
+  layoutQueued = true;
+  queueMicrotask(() => { layoutQueued = false; layoutStage(snapNext); snapNext = false; });
 }
 
 function setError(text) { $('menu-error').textContent = text || ''; }
@@ -129,9 +146,9 @@ function botCount() { return room.players.filter((p) => p.bot).length; }
 function addBot() {
   const players = room.players;
   if (players.length >= MAX_BLOBS) return;
-  const usedNames = new Set(players.map((p) => p.name));
+  const usedNames = new Set(players.map((p) => String(p.name).trim().toLowerCase()));
   const usedFlavours = new Set(Object.values(assignFlavours(players)));
-  let persona = PERSONAS.findIndex((p) => !usedNames.has(p.name));
+  let persona = PERSONAS.findIndex((p) => !usedNames.has(p.name.toLowerCase()));
   if (persona < 0) persona = Math.floor(Math.random() * PERSONAS.length);
   let f = Math.floor(Math.random() * FLAVOURS.length);
   for (let k = 0; k < FLAVOURS.length && usedFlavours.has(f); k++) f = (f + 1) % FLAVOURS.length;
@@ -259,6 +276,7 @@ function showScorecard() {
   bar.style.transition = `transform ${left}ms linear`;
   bar.style.transform = 'scaleX(0)';
   $('scorecard').classList.add('show');
+  $('hud').classList.add('scoring');
 }
 
 let bannerKey = '';
@@ -361,6 +379,9 @@ function layoutIdle() {
   stage.setCast(cast);
 }
 
+// Must match the side-docked layout in style.css.
+const sideways = matchMedia('(min-aspect-ratio: 5/4) and (max-height: 620px)');
+
 function layoutStage(snap = false) {
   if (!stage) return;
   const w = app.clientWidth;
@@ -368,7 +389,16 @@ function layoutStage(snap = false) {
   stage.resize(w, h);
   if (screen === 'match') {
     const top = Math.min(126, h * 0.19);
-    stage.setFrame({ x: 0, y: top, w, h: h - top - Math.min(70, h * 0.1) }, 5, { top: 2.4, bottom: 1.1, snap });
+    // Between rounds the scoreboard slides up: lift the table clear of it.
+    const card = $('scorecard');
+    const foot = Math.min(70, h * 0.1);
+    if (match?.phase === 'roundEnd' && sideways.matches) {
+      // Wide screens dock the scoreboard on the right: keep the table beside it.
+      stage.setFrame({ x: 0, y: top, w: w - card.offsetWidth - 24, h: h - top - foot }, 5, { top: 2.4, bottom: 1.1, snap });
+      return;
+    }
+    const sheet = match?.phase === 'roundEnd' ? Math.min(h * 0.45, card.offsetHeight + 6) : 0;
+    stage.setFrame({ x: 0, y: top, w, h: h - top - Math.max(sheet, foot) }, 5, { top: sheet ? 3.3 : 2.4, bottom: sheet ? 0.6 : 1.1, snap });
     return;
   }
   const win = $(`${screen}-window`);
@@ -376,7 +406,7 @@ function layoutStage(snap = false) {
   if (rect.width < 20 || rect.height < 20) {
     // Side-by-side layouts hide the window: use the space beside the panel.
     const col = win.parentElement.getBoundingClientRect();
-    rect = { left: 0, top: 56, width: Math.max(80, col.left - 8), height: h - 70 };
+    rect = { left: 0, top: screen === 'menu' ? 78 : 56, width: Math.max(80, col.left - 8), height: h - (screen === 'menu' ? 92 : 70) };
   }
   const radius = screen === 'menu' ? 2.15 : screen === 'lobby' ? (room.players.length > 4 ? 3.1 : 2.9) : 3.5;
   stage.setFrame({ x: rect.left, y: rect.top, w: rect.width, h: rect.height }, radius, { top: screen === 'results' ? 3.4 : 2.0, bottom: screen === 'results' ? 1.6 : 0.4, snap });
@@ -396,7 +426,7 @@ function applyMatch(next) {
     return;
   }
   if (next.phase === 'matchEnd') {
-    $('scorecard').classList.remove('show');
+    $('scorecard').classList.remove('show'); $('hud').classList.remove('scoring');
     showScreen('results');
     renderResults();
     if (prev?.phase !== 'matchEnd') { audio.play('fanfare'); buzz([30, 60, 30, 60, 80]); }
@@ -410,7 +440,7 @@ function applyMatch(next) {
     stage?.resetCast();
     extras.drop = next.phase === 'countdown';
     $('toasts').replaceChildren();
-    $('scorecard').classList.remove('show');
+    $('scorecard').classList.remove('show'); $('hud').classList.remove('scoring');
     lastEventId = 0;
     hostRound = next.round;
   }
@@ -423,6 +453,7 @@ function applyMatch(next) {
   }
   if (next.phase === 'roundEnd' && prev?.phase !== 'roundEnd') {
     showScorecard();
+    scheduleLayout();
     audio.play(next.winner === room.selfId ? 'roundWin' : 'roundLose');
     const w = seatIndex(next.winner);
     setTimeout(() => stage?.cheerBurst(w), 200);
@@ -639,6 +670,7 @@ function beginHosting() {
 }
 
 async function leaveRoom(message) {
+  session.set(null);
   game = null;
   match = null;
   feed.reset();
@@ -673,6 +705,9 @@ room.on('roster', () => {
 });
 room.on('status', (state) => { $('net-pill').hidden = state !== 'reconnecting'; });
 room.on('close', (reason) => {
+  session.set(null);
+  $('menu-main').hidden = false;
+  $('join-form').hidden = true;
   game = null; match = null; feed.reset();
   closeDialogs();
   $('net-pill').hidden = true;
@@ -714,21 +749,26 @@ press('btn-join', () => {
 });
 press('btn-join-back', () => { $('menu-main').hidden = false; $('join-form').hidden = true; setError(''); });
 $('code').addEventListener('input', () => { $('code').value = $('code').value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 5); });
-$('join-form').addEventListener('submit', async (event) => {
-  event.preventDefault();
-  audio.unlock();
+async function joinRoom(code, who) {
   if (busy) return;
   setError('');
   setBusy(true, 'join');
   try {
-    await room.join($('code').value, profile());
+    await room.join(code, who);
+    session.set({ code: room.code, name: who.name, f: who.avatar.f });
     setBusy(false);
     $('code').blur();
     if (!match) { showScreen('lobby'); renderLobby(); }
   } catch (error) {
+    session.set(null);
     setBusy(false);
     setError(error?.message || 'Could not join that room.');
   }
+}
+$('join-form').addEventListener('submit', (event) => {
+  event.preventDefault();
+  audio.unlock();
+  joinRoom($('code').value, profile());
 });
 $('name').addEventListener('change', () => { const v = $('name').value.trim(); if (v) savedName.set(v); });
 $('name').addEventListener('keydown', (event) => { if (event.key === 'Enter') $('name').blur(); });
@@ -781,14 +821,24 @@ $('name').value = savedName.get();
 syncSound();
 
 const invited = roomCodeFromUrl();
-if (invited) {
+const resume = session.get();
+if (resume && typeof resume.code === 'string' && (!invited || invited === resume.code)) {
+  // This tab was in a room a moment ago (a reload, most likely): walk back in.
+  if (Number.isInteger(resume.f)) pickFlavour(resume.f, false);
+  $('code').value = resume.code;
+  $('menu-main').hidden = true;
+  $('join-form').hidden = false;
+  joinRoom(resume.code, { name: String(resume.name || ''), avatar: { f: flavour } });
+} else if (invited) {
   $('code').value = invited;
   $('menu-main').hidden = true;
   $('join-form').hidden = false;
   $('btn-join-back').textContent = 'Play solo or host instead';
 }
 
-new ResizeObserver(() => layoutStage(false)).observe(app);
+const resizes = new ResizeObserver(scheduleLayout);
+resizes.observe(app);
+for (const id of ['menu-window', 'lobby-window', 'results-window']) resizes.observe($(id));
 
 import('./scene.mjs').then(({ createStage }) => {
   stage = createStage($('stage'), { sound: (name, a, b) => audio.play(name, a, b) });

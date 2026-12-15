@@ -10,7 +10,7 @@ export const FLAVOURS = [
   { key: 'ramune', name: 'Ramune', base: '#7fd3f7', light: '#bdeaff', dark: '#4aabdc', topping: 'star' },
   { key: 'kinako', name: 'Kinako', base: '#e3a56c', light: '#f5cea4', dark: '#c07d45', topping: 'bean' },
   { key: 'goma', name: 'Goma', base: '#a5a2b8', light: '#cfcddd', dark: '#7b7892', topping: 'seeds' },
-  { key: 'azuki', name: 'Azuki', base: '#e2607c', light: '#f59db0', dark: '#bb3f5d', topping: 'cream' },
+  { key: 'azuki', name: 'Azuki', base: '#cf4f6c', light: '#ee8ea3', dark: '#a8324f', topping: 'cream' },
 ];
 
 export const FACE = { IDLE: 0, BLINK: 1, STRAIN: 2, DIZZY: 3, PANIC: 4, SMUG: 5, SHOUT: 6, SCREAM: 7, CHEER: 8, FLAT: 9, POUT: 10, OUCH: 11 };

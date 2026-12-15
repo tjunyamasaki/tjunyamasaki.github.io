@@ -154,7 +154,7 @@ function canvasTexture(w, h, draw, { mip = true, premultiply = false } = {}) {
 export function createStage(canvas, hooks = {}) {
   const sound = hooks.sound || (() => {});
   THREE.ColorManagement.enabled = false; // colours are authored for the screen; no conversions anywhere
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false, powerPreference: 'high-performance', stencil: false });
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: (globalThis.devicePixelRatio || 1) < 2, alpha: false, powerPreference: 'high-performance', stencil: false });
   renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
   renderer.sortObjects = true;
   const scene = new THREE.Scene();
@@ -1081,10 +1081,11 @@ export function createStage(canvas, hooks = {}) {
       const age = nowS - pickupSeen.get(p.id);
       const pop = age < 0.35 ? 1 + 0.5 * Math.sin((age / 0.35) * Math.PI) - (1 - age / 0.35) : 1;
       m.visible = true;
-      m.position.set(p.x, 0.28 + Math.sin(nowS * 3 + p.id) * 0.12, p.z);
+      m.position.set(p.x, 0.3 + Math.sin(nowS * 3 + p.id) * 0.14, p.z);
       m.rotation.y = nowS * 1.6 + p.id;
-      m.scale.setScalar(Math.max(0.01, pop) * 0.95);
-      addShadow(p.x, 0.025, p.z, 0.5);
+      m.scale.setScalar(Math.max(0.01, pop) * 1.35);
+      addShadow(p.x, 0.025, p.z, 0.7);
+      if (Math.random() < dt * 2.5) burst(p.x, 0.9, p.z, 1, 1.2, 2.5);
     }
     // Seeds in flight.
     let n = 0;

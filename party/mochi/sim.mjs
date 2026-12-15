@@ -17,15 +17,15 @@ export const TILE_COUNT = 36;
 export const TILE_WARN = 1.6; // seconds a tile wobbles before it drops
 export const MAX_BLOBS = 8;
 
-export const K_DRAG = 1.9; // 1/s, speed-proportional drag
+export const K_DRAG = 2.0; // 1/s, speed-proportional drag
 export const C_FRIC = 2.2; // units/s^2, constant friction so slides end crisply
 export const V_MIN = 4.5;
-export const V_MAX = 13.5;
+export const V_MAX = 12.5;
 export const CD_MIN = 0.5;
 export const CD_POWER = 0.4;
 export const CD_BUFFER = 0.25; // a launch this close to ready is queued, not lost
 export const DASH_TIME = 0.5;
-export const DASH_MASS = 1.4;
+export const DASH_MASS = 1.3;
 export const RESTITUTION = 0.8;
 export const GRAVITY = 26;
 export const BIG_TIME = 7;
@@ -108,7 +108,7 @@ export function mulberry32(seed) {
 }
 
 /** Rings to start with: a small table for a small party. */
-export const ringsFor = (count) => (count <= 4 ? 2 : 3);
+export const ringsFor = (count) => (count <= 5 ? 2 : 3);
 
 /**
  * The schedule of a round, fixed before it starts so every screen can draw the

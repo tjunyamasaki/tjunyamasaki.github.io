@@ -166,11 +166,11 @@ export function cloudGeometry() {
 /** The kine: a mochi-pounding mallet, head down, striking face on y = 0. */
 export function malletGeometry(radius) {
   return merge([
-    { g: new CylinderGeometry(radius, radius * 0.97, 2.1, 28), m: at(0, 1.05), c: 0xf4d6a6 },
-    { g: new CylinderGeometry(radius + 0.07, radius + 0.07, 0.2, 28), m: at(0, 0.42), c: 0xc98f5a },
-    { g: new CylinderGeometry(radius + 0.07, radius + 0.07, 0.2, 28), m: at(0, 1.7), c: 0xc98f5a },
-    { g: new CylinderGeometry(0.2, 0.17, 5.2, 12), m: at(2.6, 1.1, 0, 1, 1, 1, 0, 0, Math.PI / 2), c: 0xe0b17c },
-    { g: new SphereGeometry(0.26, 12, 8), m: at(5.2, 1.1, 0), c: 0xc98f5a },
+    { g: new CylinderGeometry(radius, radius * 0.97, 2.1, 28), m: at(0, 1.05), c: 0xff8a8a },
+    { g: new CylinderGeometry(radius + 0.07, radius + 0.07, 0.24, 28), m: at(0, 0.42), c: 0xfff1d6 },
+    { g: new CylinderGeometry(radius + 0.07, radius + 0.07, 0.24, 28), m: at(0, 1.7), c: 0xfff1d6 },
+    { g: new CylinderGeometry(0.2, 0.17, 5.2, 12), m: at(2.6, 1.1, 0, 1, 1, 1, 0, 0, Math.PI / 2), c: 0xd9a066 },
+    { g: new SphereGeometry(0.26, 12, 8), m: at(5.2, 1.1, 0), c: 0xb97a45 },
   ]);
 }
 

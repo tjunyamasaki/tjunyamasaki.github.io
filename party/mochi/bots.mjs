@@ -7,13 +7,15 @@
 import { powerForDistance, stopDistance, MALLET_WAVE } from './sim.mjs';
 
 export const PERSONAS = [
-  { name: 'Dango', think: [0.6, 1.3], noise: 0.16, greed: 0.16, caution: 0.9, aggro: 0.8, charge: [0.28, 0.55] },
-  { name: 'Anko', think: [0.45, 1.0], noise: 0.26, greed: 0.34, caution: 0.5, aggro: 0.95, charge: [0.2, 0.4] }, // hothead
-  { name: 'Warabi', think: [0.8, 1.6], noise: 0.09, greed: 0.05, caution: 1.3, aggro: 0.6, charge: [0.4, 0.75] }, // patient sniper
-  { name: 'Kinako', think: [0.5, 1.4], noise: 0.32, greed: 0.28, caution: 0.6, aggro: 0.85, charge: [0.22, 0.6] }, // klutz
-  { name: 'Yuzu', think: [0.55, 1.2], noise: 0.14, greed: 0.12, caution: 1.1, aggro: 0.7, charge: [0.3, 0.5] },
-  { name: 'Ohagi', think: [0.7, 1.5], noise: 0.2, greed: 0.22, caution: 0.75, aggro: 0.9, charge: [0.35, 0.7] },
-  { name: 'Mitsu', think: [0.5, 1.1], noise: 0.12, greed: 0.2, caution: 0.85, aggro: 0.75, charge: [0.25, 0.45] },
+  { name: 'Dango', think: [0.8, 1.7], noise: 0.22, greed: 0.14, caution: 0.9, aggro: 0.75, charge: [0.3, 0.6] },
+  { name: 'Anko', think: [0.6, 1.3], noise: 0.34, greed: 0.3, caution: 0.5, aggro: 0.92, charge: [0.22, 0.45] }, // hothead
+  { name: 'Warabi', think: [1.0, 2.0], noise: 0.13, greed: 0.05, caution: 1.3, aggro: 0.6, charge: [0.45, 0.8] }, // patient sniper
+  { name: 'Suama', think: [0.7, 1.8], noise: 0.4, greed: 0.26, caution: 0.6, aggro: 0.8, charge: [0.25, 0.65] }, // klutz
+  { name: 'Yuzu', think: [0.8, 1.6], noise: 0.2, greed: 0.1, caution: 1.1, aggro: 0.7, charge: [0.3, 0.55] },
+  { name: 'Ohagi', think: [0.9, 1.9], noise: 0.26, greed: 0.2, caution: 0.75, aggro: 0.85, charge: [0.35, 0.7] },
+  { name: 'Mitsu', think: [0.7, 1.5], noise: 0.18, greed: 0.18, caution: 0.85, aggro: 0.72, charge: [0.28, 0.5] },
+  { name: 'Botan', think: [0.9, 1.7], noise: 0.3, greed: 0.22, caution: 1.0, aggro: 0.66, charge: [0.4, 0.75] }, // slow and heavy-handed
+  { name: 'Daifuku', think: [0.65, 1.4], noise: 0.24, greed: 0.12, caution: 0.8, aggro: 0.88, charge: [0.25, 0.5] },
 ];
 
 export const personaFor = (index) => PERSONAS[((index % PERSONAS.length) + PERSONAS.length) % PERSONAS.length];
@@ -26,7 +28,7 @@ const gauss = (rand) => (rand() + rand() + rand() - 1.5) / 1.5; // roughly -1..1
  * @param rand    () => 0..1
  */
 export function createBot(persona, rand) {
-  const brain = { persona, nextThink: 0.4 + rand() * 0.8, plan: null, nextSeed: 0, grudge: -1 };
+  const brain = { persona, nextThink: 0.4 + rand() * 0.8, plan: null, nextSeed: 0, grudge: -1, frozenUntil: 0 };
 
   function recover(sim, me) {
     // Aim for the middle, hard enough to cancel the slide and get there.
@@ -60,11 +62,12 @@ export function createBot(persona, rand) {
     const dx = tx - me.x;
     const dz = tz - me.z;
     const d = Math.hypot(dx, dz) || 0.001;
-    const a = Math.atan2(dz, dx) + gauss(rand) * persona.noise;
     const greedy = rand() < persona.greed;
+    // A greedy shot is an excited one: all the power, half the care.
+    const a = Math.atan2(dz, dx) + gauss(rand) * persona.noise * (greedy ? 2.2 : 1);
     // If the shot misses, how far can I slide before the floor runs out?
     const room = sim.runway(me.x, me.z, Math.cos(a), Math.sin(a), 14, 1.2);
-    let power = 0.55 + rand() * 0.45;
+    let power = 0.4 + rand() * 0.55;
     if (!greedy) {
       const safe = powerForDistance(Math.max(0, room - persona.caution));
       // Hitting the rival stops me short, so allow a little more than the safe slide.
@@ -73,7 +76,7 @@ export function createBot(persona, rand) {
     } else {
       power = 1;
     }
-    return { a, p: power, hold: between(rand, persona.charge) };
+    return { a, p: power, hold: between(rand, persona.charge), greedy };
   }
 
   function dodge(sim, me, mallet) {
@@ -126,6 +129,8 @@ export function createBot(persona, rand) {
       sim.setAim(index, plan.a, plan.p * (0.3 + 0.7 * ramp));
       if (t >= plan.from + plan.hold && me.cd <= 0) {
         sim.launch(index, plan.a, plan.p);
+        // Having gone all in, a bot may just watch itself sail past the edge.
+        if (plan.greedy && rand() < 0.55) brain.frozenUntil = t + 1.3;
         brain.plan = null;
         brain.nextThink = t + between(rand, persona.think);
       }
@@ -148,7 +153,8 @@ export function createBot(persona, rand) {
     }
     if (danger) {
       // Nerve fails sometimes: a late or missing reaction is how bots fall off.
-      if (rand() < 0.05 + persona.greed * 0.12) { brain.nextThink = t + 0.3; return; }
+      if (t < brain.frozenUntil) return;
+      if (rand() < 0.06 + persona.greed * 0.2) { brain.frozenUntil = t + 0.3 + rand() * 0.3; return; }
       brain.plan = { ...recover(sim, me), from: t };
       return;
     }

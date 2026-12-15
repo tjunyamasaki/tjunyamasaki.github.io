@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Party transport example</title>
+<style>
+  body{font:16px system-ui;margin:0;padding:20px;max-width:420px}
+  button,input{font:inherit;padding:10px 14px;margin:4px 0}
+  [hidden]{display:none}
+  li.off{opacity:.4}
+</style>
+</head>
+<body>
+<!-- Reference wiring for ../net.mjs. Deliberately unstyled: copy the flow, not the look. -->
+<h1>Tap race</h1>
+<section id="menu">
+  <input id="name" placeholder="Name" maxlength="16">
+  <button id="solo">Solo vs bot</button>
+  <button id="host">Host</button>
+  <input id="code" placeholder="CODE" maxlength="5" size="6">
+  <button id="join">Join</button>
+</section>
+<section id="game" hidden>
+  <p>Room <b id="room"></b> <button id="invite">Invite</button> <button id="leave">Leave</button></p>
+  <ul id="roster"></ul>
+  <button id="start" hidden>Start</button>
+  <button id="tap" hidden>TAP</button>
+  <p id="banner"></p>
+</section>
+<p id="status"></p>
+<script type="module">
+import { createRoom, roomCodeFromUrl } from '../net.mjs';
+import { keepAwake, shareInvite, savedName } from '../kit.mjs';
+import { createGame } from './game.mjs';
+
+const $ = (id) => document.getElementById(id);
+const room = createRoom({ game: 'example', maxPlayers: 8 });
+let view = null; // latest state from the host: the only thing the UI renders
+let game = null; // authoritative logic, present on the host only
+
+const profile = () => { savedName.set($('name').value); return { name: $('name').value, avatar: { hue: Math.floor(Math.random() * 360) } }; };
+const show = (playing) => { $('menu').hidden = playing; $('game').hidden = !playing; };
+const fail = (error) => { $('status').textContent = error.message; show(false); };
+
+function startHosting() {
+  // The host (and solo) runs the rules. Everyone, host included, renders 'state'.
+  game = createGame({ players: () => room.players, publish: (state) => room.broadcast(state) });
+  show(true);
+}
+
+$('solo').onclick = () => { room.solo(profile()); startHosting(); room.addBot({ name: 'Bot' }); };
+$('host').onclick = async () => { try { await room.host(profile()); startHosting(); } catch (error) { fail(error); } };
+$('join').onclick = async () => { try { await room.join($('code').value, profile()); show(true); } catch (error) { fail(error); } };
+$('leave').onclick = async () => { game?.stop(); game = null; view = null; await room.leave(); show(false); render(); };
+$('invite').onclick = async () => { $('invite').textContent = await shareInvite({ url: room.inviteUrl() }); };
+$('start').onclick = () => room.send({ type: 'start' });
+$('tap').onclick = () => room.send({ type: 'tap' });
+
+room.on('intent', (msg, from) => game?.intent(msg, from)); // host only
+room.on('join', () => game?.publishNow()); // late joiners and rejoiners need the full state
+room.on('rejoin', () => game?.publishNow());
+room.on('roster', () => { game?.rosterChanged(); render(); });
+room.on('state', (state) => { view = state; render(); });
+room.on('status', (state, text) => { $('status').textContent = `${state} ${text}`; });
+room.on('close', (reason) => { view = null; show(false); $('status').textContent = reason; });
+
+function render() {
+  $('room').textContent = room.code || 'solo';
+  $('invite').hidden = room.mode !== 'host';
+  $('roster').replaceChildren(...room.players.map((p) => {
+    const li = document.createElement('li');
+    li.className = p.connected ? '' : 'off';
+    li.textContent = `${p.name}${p.host ? ' (host)' : ''}${p.id === room.selfId ? ' (you)' : ''}: ${view?.scores?.[p.id] ?? 0}`;
+    return li;
+  }));
+  $('start').hidden = !(room.isHost && view?.phase !== 'playing');
+  $('tap').hidden = view?.phase !== 'playing';
+  $('banner').textContent = view?.phase === 'done' ? `${room.players.find((p) => p.id === view.winner)?.name} wins!` : '';
+}
+
+$('name').value = savedName.get();
+$('code').value = roomCodeFromUrl();
+keepAwake();
+</script>
+</body>
+</html>

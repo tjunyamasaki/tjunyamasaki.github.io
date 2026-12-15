@@ -327,6 +327,7 @@ function renderLobby() {
       node.key = key;
       setCameo(node.children[0], p.avatar, p.name);
       node.children[1].textContent = p.name;
+      node.children[1].classList.toggle('is-long', p.name.length > 10);
       node.children[2].textContent = !p.connected ? 'Away' : p.id === room.selfId ? 'You' : p.host ? 'Curator' : p.bot ? 'Resident' : 'Guest';
       node.classList.toggle('is-away', !p.connected);
       node.classList.toggle('is-self', p.id === room.selfId);

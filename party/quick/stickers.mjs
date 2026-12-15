@@ -27,8 +27,8 @@ const BODIES = [
   '<path d="M33 16C58 4 90 24 80 55C74 86 40 97 24 78C9 60 14 28 33 16Z"/>',
   // 5 Mog: a cat
   '<ellipse cx="50" cy="58" rx="35" ry="30"/><polygon points="17,44 20,10 46,32"/><polygon points="83,44 80,10 54,32"/>',
-  // 6 Drip: a ghost
-  '<path d="M17 54A33 36 0 0 1 83 54L83 92L72 82L61 92L50 82L39 92L28 82L17 92Z"/>',
+  // 6 Drip: a melting blob
+  '<path d="M17 54A33 36 0 0 1 83 54L83 70A8 8 0 0 1 67 70L67 66A6 6 0 0 0 55 66L55 86A8 8 0 0 1 39 86L39 68A6 6 0 0 0 27 68L27 76A5 5 0 0 1 17 76Z"/>',
   // 7 Clops: a one-eyed flower
   '<circle cx="50" cy="52" r="27"/><circle cx="50" cy="17" r="12"/><circle cx="75" cy="27" r="12"/><circle cx="85" cy="52" r="12"/><circle cx="75" cy="77" r="12"/><circle cx="50" cy="87" r="12"/><circle cx="25" cy="77" r="12"/><circle cx="15" cy="52" r="12"/><circle cx="25" cy="27" r="12"/>',
 ];

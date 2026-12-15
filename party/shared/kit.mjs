@@ -4,6 +4,12 @@
 /** Keep the phone screen on while a game is open. Safe to call repeatedly. */
 export function keepAwake() {
   let lock = null;
+  // A frame without the permission logs a console error even when the
+  // rejection is caught, so ask the policy first where the browser lets us.
+  const policy = document.permissionsPolicy || document.featurePolicy;
+  let allowed = true;
+  try { if (policy?.allowsFeature) allowed = policy.allowsFeature('screen-wake-lock'); } catch { /* assume allowed */ }
+  if (!allowed) return () => {};
   const request = async () => {
     try {
       if (document.visibilityState === 'visible' && !lock) {

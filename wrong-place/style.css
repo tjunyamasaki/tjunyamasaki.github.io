@@ -33,6 +33,7 @@
 .people strong { min-width: 1.5rem; text-align: right; font-size: 1.2rem; font-variant-numeric: tabular-nums; }
 button.small { min-height: 2.25rem; padding: 0.2rem 0.7rem; font-size: 0.9rem; font-weight: 500; }
 
+#gate-language { margin-top: 0.5rem; }
 .settings { display: grid; gap: 1rem; }
 .choice { margin: 0; padding: 0; border: 0; }
 .choice legend { padding: 0 0 0.35rem; color: var(--muted); }

@@ -39,7 +39,7 @@ test("one player gets a different place; everyone else shares one", () => {
     assert.equal(places.filter((p) => p === round.place).length, round.ids.length - 1);
     assert.equal(round.cards[round.imposter].place, round.wrong);
     assert.notEqual(round.wrong, round.place);
-    assert.ok(PLACES[round.wrong].roles.includes(round.cards[round.imposter].role));
+    for (const id of round.ids) assert.ok(PLACES[round.cards[id].place].roles[round.cards[id].role]);
   }
 });
 

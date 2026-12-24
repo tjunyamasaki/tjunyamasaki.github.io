@@ -55,6 +55,10 @@
 .hint { color: var(--muted); }
 .segmented { flex: 1 1 100%; margin: 0; padding: 0; border: 0; }
 .segmented legend { padding: 0 0 0.3rem; color: var(--muted); font-size: 0.9rem; }
+.add-bot { flex: 1 1 100%; margin: 0; padding: 0; border: 0; }
+.add-bot legend { padding: 0 0 0.3rem; color: var(--muted); font-size: 0.9rem; }
+.add-bot > div { display: flex; gap: 0.5rem; }
+.add-bot button { flex: 1; padding: 0.4rem; }
 .segmented > div { display: flex; border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
 .segmented button { flex: 1; padding: 0.4rem; border-radius: 0; background: transparent; color: var(--ink); white-space: nowrap; }
 .segmented button + button { border-left: 1px solid var(--line); }

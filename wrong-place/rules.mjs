@@ -54,13 +54,14 @@ function deal(state, { now, random }) {
   const wrong = pick(all.filter((i) => i !== place));
   const ids = state.players.map((p) => p.id);
   const imposter = pick(ids);
-  const roles = shuffle(PLACES[place].roles, random);
+  const seven = PLACES[place].roles.map((_, i) => i);
+  const roles = shuffle(seven, random);
   const cards = {};
   let n = 0;
   for (const id of ids) {
     cards[id] =
       id === imposter
-        ? { place: wrong, role: pick(PLACES[wrong].roles) }
+        ? { place: wrong, role: pick(seven) }
         : { place, role: roles[n++ % roles.length] };
   }
   state.used.push(place);
@@ -242,7 +243,7 @@ export function viewFor(state, id) {
   };
   if (!round) return view;
   const card = round.cards[id];
-  view.card = card && { place: card.place, role: state.settings.roles ? card.role : "" };
+  view.card = card && { place: card.place, role: state.settings.roles ? card.role : null };
   view.ids = present(state);
   view.starter = round.starter;
   view.deadline = round.deadline;

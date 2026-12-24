@@ -1,5 +1,6 @@
 import { el, mountLiveApp } from "../js/liveApp.js";
 import { createBoard } from "./board.js";
+import { LEVELS, chooseTurn } from "./bot.mjs";
 import {
   TIMERS, VARIANTS, createGame, destinations, isEmpty, mayPass, reduce, scores, wallSides,
 } from "./rules.mjs";
@@ -14,6 +15,66 @@ let pick = {};
 let pickedAt = -1;
 let kind = "round";
 let shown = null;
+let botTurn = -1; // moveNo of the bot turn this tab is already handling
+
+const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** Work out a bot's turn off the main thread, so the page stays responsive. */
+let worker = null;
+let workerJobs = 0;
+function think(state, level) {
+  return new Promise((resolve) => {
+    const here = () => resolve(chooseTurn(state, level));
+    try {
+      worker ??= new Worker(new URL("./bot-worker.js", import.meta.url), { type: "module" });
+    } catch {
+      here();
+      return;
+    }
+    const id = ++workerJobs;
+    const done = (event) => {
+      if (event.type === "message" && event.data.id !== id) return;
+      worker?.removeEventListener("message", done);
+      worker?.removeEventListener("error", done);
+      if (event.type === "message") resolve(event.data.turn);
+      else {
+        worker = null;
+        here();
+      }
+    };
+    worker.addEventListener("message", done);
+    worker.addEventListener("error", done);
+    worker.postMessage({ id, state, level });
+  });
+}
+
+const isBotTurn = (state) =>
+  (state.phase === "place" || state.phase === "play") && Boolean(state.players[state.turn].bot);
+
+/**
+ * There is no server, so an open tab plays for the bots: the first player who
+ * is online, with the others stepping in if that tab goes quiet.
+ */
+async function driveBots(state, live) {
+  if (!isBotTurn(state) || botTurn === state.moveNo) return;
+  const { moveNo } = state;
+  botTurn = moveNo;
+  const current = () => shown?.state.moveNo === moveNo && botTurn === moveNo;
+  const drivers = state.players.filter((p) => !p.bot && !p.gone && (!live.online.size || live.online.has(p.id)));
+  const rank = drivers.findIndex((p) => p.id === live.me);
+  await wait((rank < 0 ? drivers.length : rank) * 4000);
+  if (!current()) return;
+  const [turn] = await Promise.all([think(state, state.players[state.turn].bot), wait(800)]);
+  if (!current()) return;
+  try {
+    await live.send({ type: "bot", moveNo, turn });
+  } catch (err) {
+    console.warn("bot turn", err);
+    if (!current()) return;
+    await wait(1500);
+    if (current()) botTurn = -1; // the next tick tries again
+  }
+}
 
 const plural = (n) => `${n} ${n === 1 ? "square" : "squares"}`;
 
@@ -91,7 +152,7 @@ function statusText(state, seat) {
   const note = skipped.length ? `Skipped, no useful move: ${skipped.join(", ")}.` : "";
   if (state.turn !== seat) {
     const who = state.players[state.turn].name;
-    return [`${who}’s turn`, note || (state.phase === "place" ? "Placing a piece." : seat < 0 ? "You’re watching." : "")];
+    return [`${who}’s turn`, note || (state.players[state.turn].bot ? "Thinking…" : "") || (state.phase === "place" ? "Placing a piece." : seat < 0 ? "You’re watching." : "")];
   }
   if (state.phase === "place") return ["Your turn", "Tap a square to place a piece."];
   if (pick.sending) return ["Your turn", ""];
@@ -110,7 +171,7 @@ function renderPlayers(state, seat, live) {
     ...order.filter((i) => state.players[i]).map((i) => {
       const p = state.players[i];
       const turn = state.turn === i && (state.phase === "place" || state.phase === "play");
-      const away = p.gone ? "left" : live.online.size && !live.online.has(p.id) ? "offline" : "";
+      const away = p.gone ? "left" : !p.bot && live.online.size && !live.online.has(p.id) ? "offline" : "";
       return el(
         "li",
         { class: `player${turn ? " is-turn" : ""}${away ? " is-away" : ""}`, style: `--seat:${COLORS[p.color]}` },
@@ -153,6 +214,14 @@ function renderPanel(state, seat, live) {
         : el("p", { class: "hint" }, "All seats are taken. You can watch."));
     } else {
       panel.push(
+        el(
+          "fieldset",
+          { class: "add-bot" },
+          el("legend", {}, "Add a bot"),
+          el("div", {}, Object.entries(LEVELS).map(([level, text]) =>
+            el("button", { type: "button", class: "quiet", disabled: state.players.length >= max, onclick: () => live.act({ type: "addBot", level: Number(level) }) }, text)
+          ))
+        ),
         el("button", { type: "button", disabled: state.players.length < min || state.players.length > max, onclick: () => live.act({ type: "start" }) }, "Start game"),
         el("button", { type: "button", class: "quiet", onclick: () => $("room-code").click() }, "Invite players"),
         state.players.length > max ? el("p", { class: "hint" }, `Wall Go II is for up to ${max} players.`) : null
@@ -230,13 +299,17 @@ mountLiveApp({
   isEmpty,
   createGame: () => createGame({ variant: wanted }),
   render,
-  tick: renderClock,
+  tick(state, live) {
+    renderClock(state, live);
+    driveBots(state, live);
+  },
   deadline: (state) => (state.phase === "place" || state.phase === "play" ? state.deadline : 0),
   isMyTurn: (state, me) => state.players[state.turn]?.id === me,
   onClose() {
     shown = null;
     pick = {};
     pickedAt = -1;
+    botTurn = -1;
     document.title = "Wall Go";
   },
 });

@@ -12,45 +12,47 @@
     <p id="config-error" class="banner hidden"></p>
 
     <main id="view-gate" class="gate">
-      <a class="back" href="/links/">← Games</a>
-      <h1>Wrong Place</h1>
-      <p class="lede">Spyfall with a twist: the imposter gets a different place and nobody tells them. It could be you.</p>
+      <a class="back" data-t href="/links/">← Games</a>
+      <h1 data-t>Wrong Place</h1>
+      <p class="lede" data-t>Spyfall with a twist: the imposter gets a different place and nobody tells them. It could be you.</p>
 
-      <label class="field"><span>Your name</span>
+      <label class="field"><span data-t>Your name</span>
         <input id="nickname" type="text" maxlength="18" autocomplete="nickname" />
       </label>
       <div class="gate-actions">
         <div id="rejoin-row" class="hidden"><button id="btn-rejoin" type="button" class="quiet">Rejoin</button></div>
-        <button id="btn-create" type="button">Create a room</button>
+        <button id="btn-create" type="button" data-t>Create a room</button>
         <form id="join-form" class="join-form">
-          <label class="field"><span>Room code</span>
+          <label class="field"><span data-t>Room code</span>
             <input id="join-code" type="text" maxlength="5" placeholder="ABCDE" autocomplete="off" autocapitalize="characters" spellcheck="false" />
           </label>
-          <button id="btn-join" type="submit" class="quiet">Join</button>
+          <button id="btn-join" type="submit" class="quiet" data-t>Join</button>
         </form>
       </div>
       <p id="gate-status" role="status"></p>
 
+      <div id="gate-language"></div>
+
       <details class="rules">
-        <summary>How to play</summary>
+        <summary data-t>How to play</summary>
         <ul>
-          <li>3 to 12 players, together in a room or on a call. Everyone joins on their own phone.</li>
-          <li>Everyone gets the same place, except one player who gets a different one. The game doesn’t say who, not even to them.</li>
-          <li>Take turns asking each other questions about the place. Answer well enough to be trusted, but don’t give the place away.</li>
-          <li>If the answers don’t fit your place, you may be the imposter. Blend in.</li>
-          <li>Voting opens when more than half of you are ready, or when time runs out. The player with the most votes is accused.</li>
-          <li>Accuse the imposter and everyone else scores 1, unless the imposter then names the real place. Accuse the wrong player, or tie, and the imposter scores 2.</li>
+          <li data-t>3 to 12 players, together in a room or on a call. Everyone joins on their own phone.</li>
+          <li data-t>Everyone gets the same place, except one player who gets a different one. The game doesn’t say who, not even to them.</li>
+          <li data-t>Take turns asking each other questions about the place. Answer well enough to be trusted, but don’t give the place away.</li>
+          <li data-t>If the answers don’t fit your place, you may be the imposter. Blend in.</li>
+          <li data-t>Voting opens when more than half of you are ready, or when time runs out. The player with the most votes is accused.</li>
+          <li data-t>Accuse the imposter and everyone else scores 1, unless the imposter then names the real place. Accuse the wrong player, or tie, and the imposter scores 2.</li>
         </ul>
       </details>
     </main>
 
     <div id="view-table" class="table hidden">
       <header class="bar">
-        <h1>Wrong Place</h1>
-        <button id="room-code" type="button" class="quiet" aria-label="Share invite link" title="Share invite link"></button>
-        <button id="btn-leave" type="button" class="quiet">Leave</button>
+        <h1 data-t>Wrong Place</h1>
+        <button id="room-code" type="button" class="quiet" data-t-label="Share invite link" aria-label="Share invite link" title="Share invite link"></button>
+        <button id="btn-leave" type="button" class="quiet" data-t>Leave</button>
       </header>
-      <p id="offline" class="hidden" role="status">Connection lost. Reconnecting…</p>
+      <p id="offline" class="hidden" role="status" data-t>Connection lost. Reconnecting…</p>
       <main id="stage" class="stage"></main>
     </div>
     <p id="toast" class="hidden" role="status"></p>

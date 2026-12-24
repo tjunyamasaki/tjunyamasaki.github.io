@@ -19,11 +19,19 @@ export function el(tag, props = {}, ...children) {
   return node;
 }
 
+/** Fill {name} slots in a message. */
+export function fill(text, values = {}) {
+  return text.replace(/\{(\w+)\}/g, (slot, key) => values[key] ?? slot);
+}
+
 /**
- * game: { app, reduce, isEmpty, createGame(), render(state, live), onClose() }
- * `live` passed to render: { me, online, act, now }.
+ * game: { app, reduce, isEmpty, createGame(), render(state, live), onClose(), t? }
+ * `live` passed to render: { me, online, act, now }. `t(english, values)` may
+ * translate the messages shown here, including errors thrown by the rules.
+ * Returns { refresh } to redraw after a language change.
  */
 export function mountLiveApp(game) {
+  const t = game.t || fill;
   const store = createSessionStore(game.app);
   const tabRoomKey = `${game.app}.room`;
   let room = null;
@@ -45,6 +53,8 @@ export function mountLiveApp(game) {
     },
     now: () => (room ? room.now() : Date.now()),
     act,
+    /** Like act, but silent, unlocked, and rejecting on failure. For automatic turns. */
+    send: (action) => (room ? room.act(action) : Promise.reject(new Error("No room."))),
     toast,
   };
 
@@ -65,9 +75,9 @@ export function mountLiveApp(game) {
   function readable(err) {
     const text = String(err?.message || err);
     if (/permission[_ ]denied/i.test(text)) {
-      return "Firebase refused this room. The database rules need to allow it.";
+      return t("Firebase refused this room. The database rules need to allow it.");
     }
-    return text;
+    return t(text);
   }
 
   async function act(action) {
@@ -111,7 +121,7 @@ export function mountLiveApp(game) {
         draw();
       }),
       onGone: current((err) => {
-        closeRoom(err ? readable(err) : "This room has closed.");
+        closeRoom(err ? readable(err) : t("This room has closed."));
       }),
     });
     return made;
@@ -158,7 +168,7 @@ export function mountLiveApp(game) {
   }
 
   function nickname() {
-    return $("nickname").value.trim().slice(0, 18) || "Player";
+    return $("nickname").value.trim().slice(0, 18) || t("Player");
   }
 
   async function gated(work) {
@@ -181,7 +191,7 @@ export function mountLiveApp(game) {
 
   const create = () =>
     gated(async () => {
-      gateStatus("Creating room…");
+      gateStatus(t("Creating room…"));
       me = store.getOrCreatePlayerId();
       room = makeRoom();
       const first = game.reduce(
@@ -195,7 +205,7 @@ export function mountLiveApp(game) {
 
   const join = (rawCode, { sameTab = false } = {}) =>
     gated(async () => {
-      gateStatus("Joining…");
+      gateStatus(t("Joining…"));
       me = store.getOrCreatePlayerId();
       room = makeRoom();
       const found = await room.peek(rawCode);
@@ -218,7 +228,7 @@ export function mountLiveApp(game) {
   function refreshRejoin() {
     const saved = store.loadGuestSession();
     $("rejoin-row").classList.toggle("hidden", !saved);
-    if (saved) $("btn-rejoin").textContent = `Rejoin room ${saved.roomCode}`;
+    if (saved) $("btn-rejoin").textContent = t("Rejoin room {code}", { code: saved.roomCode });
   }
 
   async function invite() {
@@ -229,10 +239,10 @@ export function mountLiveApp(game) {
         await navigator.share({ title: document.title, url: url.href });
       } else {
         await navigator.clipboard.writeText(url.href);
-        toast("Invite link copied");
+        toast(t("Invite link copied"));
       }
     } catch (err) {
-      if (err?.name !== "AbortError") toast(`Room code: ${code}`);
+      if (err?.name !== "AbortError") toast(t("Room code: {code}", { code }));
     }
   }
 
@@ -276,9 +286,9 @@ export function mountLiveApp(game) {
 
   if (!isFirebaseConfigured()) {
     $("config-error").classList.remove("hidden");
-    $("config-error").textContent = "Firebase is not configured, so rooms can't be created here.";
+    $("config-error").textContent = t("Firebase is not configured, so rooms can't be created here.");
     for (const id of ["btn-create", "btn-join", "btn-rejoin"]) $(id).disabled = true;
-    return;
+    return { refresh };
   }
 
   const linked = normalizeCode(new URLSearchParams(location.search).get("room"));
@@ -291,4 +301,11 @@ export function mountLiveApp(game) {
   if (linked) $("join-code").value = linked;
   if (tabRoom && (!linked || linked === tabRoom)) join(tabRoom, { sameTab: true });
   else if (linked) $("nickname").focus();
+  return { refresh };
+
+  function refresh() {
+    gateStatus("");
+    refreshRejoin();
+    draw();
+  }
 }

@@ -13,6 +13,7 @@ export const VARIANTS = {
   2: { name: "Wall Go II", min: 2, max: 3 },
 };
 const SEATS = 4;
+const BOT_NAMES = { 1: "Easy bot", 2: "Medium bot", 3: "Hard bot" };
 // First player's fixed pieces in a two-player game, then the second player's.
 const PRESETS = [
   [8, 40],
@@ -177,7 +178,8 @@ function finish(state, reason) {
 
 function setTurn(state, seat, now) {
   state.turn = seat;
-  state.deadline = state.timer ? now + state.timer * 1000 : 0;
+  // Bots aren't timed: if every tab is closed, theirs waits instead of being random.
+  state.deadline = state.timer && !state.players[seat].bot ? now + state.timer * 1000 : 0;
 }
 
 function advance(state, now) {
@@ -329,7 +331,7 @@ function leave(state, seat, now) {
 }
 
 export function isEmpty(state) {
-  return state.players.every((p) => p.gone);
+  return state.players.every((p) => p.gone || p.bot);
 }
 
 export function reduce(current, action, ctx) {
@@ -359,6 +361,16 @@ export function reduce(current, action, ctx) {
       randomTurn(state, ctx);
       if (state.last) state.last.auto = true;
       return state;
+    case "bot": {
+      // Any open tab may play a bot's turn (see bot.mjs); moveNo lets only one count.
+      if (!playing || !state.players[state.turn].bot || action.moveNo !== state.moveNo) return current;
+      const { turn } = action;
+      state.moveNo += 1;
+      if (turn?.type === "place" && state.phase === "place") return place(state, turn, now);
+      if (turn?.type === "move" && state.phase === "play") return move(state, turn, now);
+      if (turn?.type === "pass" && mayPass(state)) return pass(state, now);
+      return randomTurn(state, ctx);
+    }
     default:
   }
 
@@ -367,6 +379,21 @@ export function reduce(current, action, ctx) {
     case "kick": {
       if (state.phase !== "lobby") fail("Players can only be removed in the lobby.");
       state.players = state.players.filter((p) => p.id !== action.id);
+      return state;
+    }
+    case "addBot": {
+      if (state.phase !== "lobby") fail("Bots can only be added in the lobby.");
+      if (state.players.length >= VARIANTS[state.variant].max) fail("All seats are taken.");
+      const base = BOT_NAMES[action.level];
+      if (!base) fail("Pick a bot level.");
+      const free = (test) => [1, 2, 3, 4].find((n) => !state.players.some((p) => test(p, n)));
+      const n = free((p, i) => p.name === (i === 1 ? base : `${base} ${i}`));
+      state.players.push({
+        id: `bot-${free((p, i) => p.id === `bot-${i}`)}`,
+        name: n === 1 ? base : `${base} ${n}`,
+        color: freeSeat(state.players),
+        bot: action.level,
+      });
       return state;
     }
     case "settings":

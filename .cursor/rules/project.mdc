@@ -7,7 +7,9 @@ alwaysApply: true
 
 # This repo
 
-Vanilla GitHub Pages site. Root `/` is a Hello placeholder. Game hub is `/links/`. Table tennis lives at `/table-tennis/` (`table-tennis/` JS/CSS; reuses `js/signaling.js`, `js/guest.js`, `js/starGameHost.js`). Other apps (`/lobby/`, `/fodinha/`, `/presidente/`, `/count/`, `/game-of-life/`) keep their own paths and are linked from `/links/`. Host browser is authoritative. Firebase RTDB is signaling only (rooms, SDP, ICE). Game/lobby state goes over WebRTC data channels (star: guests to host).
+Vanilla GitHub Pages site. Root `/` is a Hello placeholder. Game hub is `/links/`. Table tennis lives at `/table-tennis/` (`table-tennis/` JS/CSS; reuses `js/signaling.js`, `js/guest.js`, `js/starGameHost.js`). Other apps (`/lobby/`, `/fodinha/`, `/presidente/`, `/count/`, `/game-of-life/`) keep their own paths and are linked from `/links/`. For those, the host browser is authoritative and Firebase RTDB is signaling only (rooms, SDP, ICE). Game/lobby state goes over WebRTC data channels (star: guests to host).
+
+`/wall-go/` and `/wrong-place/` are different: no host and no WebRTC. Their whole state lives in Firebase under `rooms/{CODE}/state`, and each move is a transaction through a pure reducer (`rules.mjs`). They share `js/liveRoom.js` (rooms, transactions, presence), `js/liveApp.js` (page shell) and `css/live.css`. Use this pattern for turn-based games; keep real-time games on WebRTC.
 
 Handoff docs are **local only** under `docs/` (gitignored). There is no root `AGENTS.md`. Before coding, read:
 
@@ -17,6 +19,6 @@ Handoff docs are **local only** under `docs/` (gitignored). There is no root `AG
 - `docs/ROADMAP.md`
 - `docs/SETUP.md`
 
-Do not: put game state in Firebase; add a bundler/game engine without an ADR; commit `js/config.js`, `docs/`, or service accounts; mesh WebRTC; run a Node game server as the default path.
+Do not: put real-time game state in Firebase; add a bundler/game engine without an ADR; commit `js/config.js`, `docs/`, or service accounts; mesh WebRTC; run a Node game server as the default path.
 
 Extend `lobbyState` and `{ type: "intent" }` / `{ type: "state" }` for new features. Update ADRs when reversing a decision. Keep public `README.md` player-facing only.

@@ -1,0 +1,90 @@
+:root {
+  color-scheme: dark;
+  --bg: #0f3d3e;
+  --field: #0b2f30;
+  --ink: #f7f1e1;
+  --muted: #a9c6c0;
+  --line: #2f6262;
+  --accent: #ffb84d;
+  --accent-ink: #2a1a00;
+  --focus: #ffffff;
+  --danger: #ffb0a1;
+  --danger-bg: #6b1f1a;
+  --danger-ink: #ffe3dd;
+  --paper: #f7f1e1;
+  --paper-ink: #17302f;
+  --radius: 10px;
+  --font: "Trebuchet MS", "Segoe UI", system-ui, sans-serif;
+}
+.stage { width: min(38rem, 100%); margin: 0 auto; padding: 1.1rem 1rem 3rem; display: grid; gap: 1rem; }
+.stage h2 { font-size: 1.7rem; line-height: 1.15; letter-spacing: -0.02em; overflow-wrap: anywhere; }
+.stage h3 { font-size: 1.1rem; }
+.hint { color: var(--muted); }
+.warn { font-weight: 650; text-align: center; }
+.actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem; }
+.topline { display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; }
+.clock { font-size: 1.6rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+.clock.is-low { color: var(--accent); }
+
+.people { margin: 0; padding: 0; list-style: none; border-top: 1px solid var(--line); }
+.people li { display: flex; align-items: center; gap: 0.75rem; min-height: 2.9rem; padding: 0.2rem 0; border-bottom: 1px solid var(--line); }
+.people .who { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.people .is-away .who, .people small, .tag { color: var(--muted); }
+.people strong { min-width: 1.5rem; text-align: right; font-size: 1.2rem; font-variant-numeric: tabular-nums; }
+button.small { min-height: 2.25rem; padding: 0.2rem 0.7rem; font-size: 0.9rem; font-weight: 500; }
+
+.settings { display: grid; gap: 1rem; }
+.choice { margin: 0; padding: 0; border: 0; }
+.choice legend { padding: 0 0 0.35rem; color: var(--muted); }
+.choice > div { display: flex; border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
+.choice button { flex: 1; padding: 0.4rem; border-radius: 0; background: transparent; color: var(--ink); }
+.choice button + button { border-left: 1px solid var(--line); }
+.choice button[aria-pressed="true"] { background: var(--ink); color: var(--bg); }
+.choice button:focus-visible { outline-offset: -4px; }
+
+/* A luggage tag: punched hole at the top, paper colour. */
+.ticket {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 0.25rem;
+  width: 100%;
+  min-height: 15rem;
+  padding: 2.4rem 1rem 1rem;
+  border: 0;
+  border-radius: 22px;
+  background: var(--paper);
+  color: var(--paper-ink);
+  text-align: center;
+}
+.ticket::before {
+  content: "";
+  position: absolute;
+  top: 0.9rem;
+  width: 1.1rem;
+  height: 1.1rem;
+  border-radius: 50%;
+  background: var(--bg);
+}
+.ticket .icon { font-size: 4rem; line-height: 1.1; }
+.ticket .place { font-size: 2rem; font-weight: 700; line-height: 1.1; overflow-wrap: anywhere; }
+.ticket .role { font-size: 1.15rem; font-weight: 500; }
+.ticket .tip { margin-top: 0.5rem; font-size: 0.9rem; font-weight: 500; color: #56706c; }
+.ticket.is-hidden { background: #1a5354; color: var(--ink); }
+.ticket.is-hidden .place { font-size: 1.3rem; }
+.ticket.small { min-height: 0; padding-bottom: 1.25rem; }
+.ticket.small .icon { font-size: 2.6rem; }
+.ticket.small .place { font-size: 1.25rem; }
+.ticket.small.is-wrong { background: var(--accent); color: var(--accent-ink); }
+.ticket.small.is-wrong .tip { color: inherit; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem; }
+
+.ballot { display: grid; grid-template-columns: repeat(auto-fill, minmax(9.5rem, 1fr)); gap: 0.6rem; }
+.ballot button { min-height: 3.5rem; background: transparent; border: 2px solid var(--line); color: var(--ink); overflow-wrap: anywhere; }
+.ballot button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+
+.places { display: grid; gap: 0.5rem; margin-top: 0.75rem; }
+.place-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(10rem, 1fr)); gap: 0.4rem; }
+.place-grid button { padding: 0.35rem 0.6rem; background: transparent; border-color: var(--line); color: var(--ink); font-weight: 500; text-align: left; }
+.place-grid button[aria-pressed="true"], .place-grid .is-crossed { opacity: 0.45; text-decoration: line-through; }

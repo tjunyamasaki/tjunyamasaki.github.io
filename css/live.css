@@ -1,0 +1,94 @@
+/* Shared shell for the pages mounted by js/liveApp.js. Each game sets the colours. */
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0;
+  min-height: 100dvh;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--font);
+  line-height: 1.45;
+}
+.hidden { display: none !important; }
+h1, h2, h3, p { margin: 0; }
+button, input, select { font: inherit; color: inherit; }
+button {
+  min-height: 2.75rem;
+  padding: 0.55rem 1.1rem;
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-weight: 650;
+  cursor: pointer;
+}
+button:disabled { opacity: 0.45; cursor: default; }
+button.quiet { background: transparent; color: var(--ink); border-color: var(--line); }
+:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+input[type="text"], select {
+  width: 100%;
+  min-height: 2.75rem;
+  padding: 0.55rem 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--field);
+  font-size: 1rem;
+}
+.banner { padding: 0.75rem 1rem; background: var(--danger-bg); color: var(--danger-ink); }
+
+.gate {
+  width: min(27rem, 100%);
+  margin: 0 auto;
+  padding: max(1.25rem, env(safe-area-inset-top)) 1.25rem 3rem;
+}
+.back { display: inline-block; padding: 0.5rem 0; color: var(--muted); text-decoration: none; }
+.back:hover { color: var(--ink); }
+.gate h1 { font-size: 2.5rem; line-height: 1.05; letter-spacing: -0.03em; margin: 0.75rem 0 0.5rem; }
+.gate .lede { color: var(--muted); margin-bottom: 1.5rem; }
+.field { display: block; }
+.field > span { display: block; margin-bottom: 0.3rem; color: var(--muted); font-size: 0.9rem; }
+.gate-actions { display: grid; gap: 0.75rem; margin-top: 1rem; }
+.gate-actions > button, #rejoin-row > button { width: 100%; }
+.join-form { display: flex; gap: 0.5rem; align-items: end; padding-top: 0.75rem; border-top: 1px solid var(--line); }
+.join-form .field { flex: 1; }
+#join-code { text-transform: uppercase; letter-spacing: 0.14em; }
+#join-code::placeholder { opacity: 0.45; }
+#gate-status { min-height: 1.5rem; margin-top: 0.75rem; color: var(--muted); }
+#gate-status.is-error { color: var(--danger); }
+.rules { margin-top: 1.25rem; border-top: 1px solid var(--line); }
+.rules summary { padding: 0.8rem 0; font-weight: 650; cursor: pointer; }
+.rules ul { margin: 0 0 1rem; padding-left: 1.15rem; color: var(--muted); }
+.rules li + li { margin-top: 0.4rem; }
+.rules h3 { margin: 0.5rem 0 0.35rem; font-size: 1rem; }
+
+.table { min-height: 100dvh; display: flex; flex-direction: column; padding-bottom: env(safe-area-inset-bottom); }
+.bar {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.5rem 0.9rem;
+  padding-top: max(0.5rem, env(safe-area-inset-top));
+  border-bottom: 1px solid var(--line);
+}
+.bar h1 { flex: 1; min-width: 0; font-size: 1.05rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bar button { min-height: 2.5rem; padding: 0.35rem 0.8rem; }
+#room-code { letter-spacing: 0.12em; }
+#offline { padding: 0.45rem 1rem; text-align: center; background: var(--danger-bg); color: var(--danger-ink); }
+#toast {
+  position: fixed;
+  z-index: 20;
+  left: 50%;
+  bottom: max(1.25rem, env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: calc(100% - 2rem);
+  padding: 0.65rem 1rem;
+  border-radius: var(--radius);
+  background: var(--ink);
+  color: var(--bg);
+  font-weight: 600;
+}
+#toast.is-error { background: var(--danger-bg); color: var(--danger-ink); }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+}

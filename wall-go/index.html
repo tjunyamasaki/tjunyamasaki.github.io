@@ -3,74 +3,116 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <meta name="theme-color" content="#15181d" />
+    <meta name="theme-color" content="#3a0f1c" />
+    <meta name="description" content="The wall-building board game from The Devil’s Plan. Play against bots, on one device, or online with friends." />
     <title>Wall Go</title>
-    <link rel="stylesheet" href="../css/live.css" />
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <link rel="icon" href="./icons/icon-192.png" />
+    <link rel="apple-touch-icon" href="./icons/icon-192.png" />
+    <link rel="preload" href="./fonts/archivo.woff2" as="font" type="font/woff2" crossorigin />
     <link rel="stylesheet" href="./style.css" />
   </head>
   <body>
-    <p id="config-error" class="banner hidden"></p>
+    <svg width="0" height="0" class="defs" aria-hidden="true">
+      <symbol id="i-back" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7" /></symbol>
+      <symbol id="i-share" viewBox="0 0 24 24"><path d="M12 15V4M8 8l4-4 4 4M5 13v6h14v-6" /></symbol>
+      <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" /></symbol>
+      <symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" /><path d="M9.4 9.4a2.6 2.6 0 1 1 3.8 2.4c-.8.4-1.2.9-1.2 1.8M12 16.7v.1" /></symbol>
+    </svg>
+    <p id="config-error" class="hidden"></p>
 
-    <main id="view-gate" class="gate">
-      <a class="back" href="/links/">← Games</a>
-      <h1>Wall Go</h1>
-      <p class="lede">Move a piece, build a wall, and seal off more ground than anyone else. Both versions from The Devil’s Plan, with friends or against bots.</p>
+    <main id="view-gate" class="menu" data-panel="home">
+      <div class="scene" aria-hidden="true"><svg id="demo" class="board"></svg></div>
+      <div class="menu-side">
+        <a class="quiet-link" href="/links/"><svg class="icon"><use href="#i-back" /></svg>All games</a>
 
-      <label class="field"><span>Your name</span>
-        <input id="nickname" type="text" maxlength="18" autocomplete="nickname" />
-      </label>
-      <div class="gate-actions">
-        <div id="rejoin-row" class="hidden"><button id="btn-rejoin" type="button" class="quiet">Rejoin</button></div>
-        <button id="btn-create" type="button">Create a room</button>
-        <form id="join-form" class="join-form">
-          <label class="field"><span>Room code</span>
-            <input id="join-code" type="text" maxlength="5" placeholder="ABCDE" autocomplete="off" autocapitalize="characters" spellcheck="false" />
+        <section id="panel-home" class="panel-home">
+          <h1>Wall Go</h1>
+          <p class="lede">Move a piece, then build a wall. Whoever seals off the most squares wins.</p>
+          <div class="choices">
+            <button id="btn-continue" type="button" class="primary hidden"><b>Continue game</b><span id="continue-note"></span></button>
+            <button id="btn-local" type="button" class="primary"><b>Play on this device</b><span>Against bots, or passing it around. Works offline.</span></button>
+            <button id="btn-online" type="button" class="secondary"><b>Play online</b><span>Friends join with a link or a code.</span></button>
+          </div>
+          <button type="button" class="text-button" data-open-rules>How to play</button>
+        </section>
+
+        <section id="panel-online" class="panel-online">
+          <button id="btn-back" type="button" class="quiet-link"><svg class="icon"><use href="#i-back" /></svg>Back</button>
+          <h2 id="online-title">Play online</h2>
+          <label class="field"><span>Your name</span>
+            <input id="nickname" type="text" maxlength="18" autocomplete="nickname" />
           </label>
-          <button id="btn-join" type="submit" class="quiet">Join</button>
-        </form>
+          <div id="rejoin-row" class="hidden"><button id="btn-rejoin" type="button" class="secondary slim">Rejoin</button></div>
+          <div class="create">
+            <fieldset class="connection">
+              <legend>How to connect</legend>
+              <label><input type="radio" name="connection" value="online" checked /><span><b>Online room</b>The game is saved online, so anyone can leave and come back.</span></label>
+              <label><input type="radio" name="connection" value="direct" /><span><b>Direct (WebRTC)</b>Straight between your devices. You host, so keep this page open.</span></label>
+            </fieldset>
+            <button id="btn-create" type="button" class="primary slim">Create room</button>
+          </div>
+          <form id="join-form" class="join">
+            <label class="field"><span>Have a code?</span>
+              <input id="join-code" type="text" maxlength="5" placeholder="ABCDE" autocomplete="off" autocapitalize="characters" spellcheck="false" />
+            </label>
+            <button id="btn-join" type="submit" class="secondary slim">Join</button>
+          </form>
+        </section>
+        <p id="gate-status" role="status"></p>
       </div>
-      <p id="gate-status" role="status"></p>
-
-      <details class="rules">
-        <summary>How to play</summary>
-        <ul>
-          <li>The board is 7 × 7. On your turn, move one piece, then build one wall on a side of the square it lands on.</li>
-          <li>Pieces can’t cross walls or other pieces.</li>
-          <li>The game ends when walls separate every player from every other player. You score each square in the areas your pieces are in.</li>
-          <li>Most squares wins. If that’s tied, the largest single area wins.</li>
-          <li>With three or more players, each player may break one wall in their path, once per game. You still build a wall that turn.</li>
-          <li>Playing alone? Create a room and add Easy, Medium or Hard bots in the lobby. You can mix bots and friends.</li>
-          <li>If all your pieces are sealed off, or none can move, your turns are skipped.</li>
-        </ul>
-        <h3>Wall Go</h3>
-        <ul>
-          <li>Every piece moves up to two squares and may turn. It may also stay where it is and just build.</li>
-          <li>Two players have four pieces each, two already on the board. Three or four players have two each. (Four players is a fan rule, not from the show.)</li>
-        </ul>
-        <h3>Wall Go II</h3>
-        <ul>
-          <li>You must move. Square pieces go one or two squares in a straight line. Round pieces go one square, and may then turn and go one more.</li>
-          <li>Three players have one of each. Two players have two of each, with the round ones already on the board.</li>
-        </ul>
-      </details>
     </main>
 
     <div id="view-table" class="table hidden">
       <header class="bar">
+        <button id="btn-leave" type="button" class="icon-button" aria-label="Leave"><svg class="icon"><use href="#i-back" /></svg></button>
         <h1 id="title">Wall Go</h1>
-        <button id="room-code" type="button" class="quiet" aria-label="Share invite link" title="Share invite link"></button>
-        <button id="btn-leave" type="button" class="quiet">Leave</button>
+        <button id="room-code" type="button" class="room-code" aria-label="Share invite link" title="Share invite link"></button>
+        <button type="button" class="icon-button" data-open-rules aria-label="How to play"><svg class="icon"><use href="#i-help" /></svg></button>
       </header>
       <p id="offline" class="hidden" role="status">Connection lost. Reconnecting…</p>
       <main class="play">
-        <section id="side" class="side">
+        <div class="board-wrap"><svg id="board" class="board" role="group" aria-label="Board"></svg></div>
+        <div class="side">
           <div id="status" class="status" aria-live="polite"></div>
+          <div id="land" class="land"></div>
           <ul id="players" class="players"></ul>
           <div id="panel" class="panel"></div>
-        </section>
-        <div class="board-wrap"><svg id="board" class="board" role="group" aria-label="Board"></svg></div>
+        </div>
       </main>
     </div>
+
+    <dialog id="rules" class="sheet" aria-labelledby="rules-title">
+      <header><h2 id="rules-title">How to play</h2><button type="button" class="icon-button" data-close aria-label="Close"><svg class="icon"><use href="#i-close" /></svg></button></header>
+      <div class="sheet-body">
+        <ol class="steps">
+          <li><svg class="board" data-lesson="0" aria-hidden="true"></svg><p><b>Move.</b> Take one piece up to two squares. It can’t cross walls or other pieces.</p></li>
+          <li><svg class="board" data-lesson="1" aria-hidden="true"></svg><p><b>Build.</b> Then put a wall on a free side of the square it landed on.</p></li>
+          <li><svg class="board" data-lesson="2" aria-hidden="true"></svg><p><b>Seal.</b> When walls separate every player, you score each square in your areas.</p></li>
+        </ol>
+        <table>
+          <thead><tr><td></td><th>Wall Go</th><th>Wall Go II</th></tr></thead>
+          <tbody>
+            <tr><th>Moving</th><td>Up to two squares, turning if you like. You may stay and just build.</td><td>You must move. Squares go straight, one or two. Round pieces go one, then may turn for one more.</td></tr>
+            <tr><th>Two players</th><td>Four pieces each, two already placed.</td><td>Two of each kind, round ones already placed.</td></tr>
+            <tr><th>Three or more</th><td>Two pieces each. Four players is a fan rule, not from the show.</td><td>Three players, one of each kind.</td></tr>
+          </tbody>
+        </table>
+        <ul class="notes">
+          <li>Most squares wins. If that’s tied, the largest single area wins.</li>
+          <li>With three or more players, each may break one wall in their path, once per game. You still build that turn.</li>
+          <li>If all your pieces are sealed off, or none can move, your turns are skipped.</li>
+        </ul>
+      </div>
+    </dialog>
+
+    <dialog id="confirm" class="sheet small" aria-labelledby="confirm-title">
+      <form method="dialog">
+        <h2 id="confirm-title"></h2>
+        <p id="confirm-text"></p>
+        <div class="buttons"><button value="stay" class="secondary slim">Keep playing</button><button value="leave" class="primary slim">Leave</button></div>
+      </form>
+    </dialog>
     <p id="toast" class="hidden" role="status"></p>
     <script type="module" src="./app.js"></script>
   </body>

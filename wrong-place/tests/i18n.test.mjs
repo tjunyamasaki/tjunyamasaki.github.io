@@ -24,6 +24,7 @@ test("every message on the page, in the shell and in the rules is translated", a
   for (const [, , text] of html.matchAll(/<(\w+)[^>]*\bdata-t\b(?!-)[^>]*>([^<]+)</g)) found.add(text.trim().replace(/\s+/g, " "));
   for (const [, text] of html.matchAll(/data-t-label="([^"]+)"/g)) found.add(text);
   for (const [, text] of (await read("../../js/liveRoom.js")).matchAll(/new Error\("([^"]+)"/g)) found.add(text);
+  for (const [, text] of (await read("../../js/liveApp.js")).matchAll(/new Error\("([^"]+ [^"]+ [^"]+)"/g)) found.add(text);
   for (const [, , text] of (await read("../rules.mjs")).matchAll(/fail\((["`])(.+?)\1\)/g)) {
     found.add(text.replace("${MIN_PLAYERS}", MIN_PLAYERS).replace("${MAX_PLAYERS}", MAX_PLAYERS));
   }

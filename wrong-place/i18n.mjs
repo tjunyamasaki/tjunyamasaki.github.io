@@ -42,6 +42,8 @@ export const PT = {
     "O Firebase recusou esta sala. As regras do banco de dados precisam permitir o acesso.",
   "Firebase is not configured, so rooms can't be created here.":
     "O Firebase não está configurado, então não dá para criar salas aqui.",
+  "You're offline. Connect to the internet, then reload the page.":
+    "Você está sem internet. Conecte-se e recarregue a página.",
   // Rules
   "You need at least 3 players.": "São necessários pelo menos 3 jogadores.",
   "This room is full (12 players).": "Esta sala está cheia (12 jogadores).",

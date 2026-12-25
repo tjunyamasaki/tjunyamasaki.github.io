@@ -9,7 +9,13 @@ alwaysApply: true
 
 Vanilla GitHub Pages site. Root `/` is a Hello placeholder. Game hub is `/links/`. Table tennis lives at `/table-tennis/` (`table-tennis/` JS/CSS; reuses `js/signaling.js`, `js/guest.js`, `js/starGameHost.js`). Other apps (`/lobby/`, `/fodinha/`, `/presidente/`, `/count/`, `/game-of-life/`) keep their own paths and are linked from `/links/`. For those, the host browser is authoritative and Firebase RTDB is signaling only (rooms, SDP, ICE). Game/lobby state goes over WebRTC data channels (star: guests to host).
 
-`/wall-go/` and `/wrong-place/` are different: no host and no WebRTC. Their whole state lives in Firebase under `rooms/{CODE}/state`, and each move is a transaction through a pure reducer (`rules.mjs`). They share `js/liveRoom.js` (rooms, transactions, presence), `js/liveApp.js` (page shell) and `css/live.css`. Use this pattern for turn-based games; keep real-time games on WebRTC.
+`/wall-go/` and `/wrong-place/` are different: every move goes through a pure reducer (`rules.mjs`), so where the state lives is swappable. `js/liveApp.js` is the shared page shell, and each room type has the same interface:
+
+- `js/liveRoom.js`, online rooms (both games): state in Firebase under `rooms/{CODE}/state`, each move a transaction. No host, no WebRTC.
+- `js/rtcRoom.js`, direct rooms (Wall Go): the host's browser runs the reducer and sends state over WebRTC. Firebase only introduces the browsers.
+- `js/localRoom.js`, one device (Wall Go): saved in localStorage, no network.
+
+`/wall-go/` also works offline through `wall-go/sw.js`. Add any new file it loads to `FILES` there (a test checks this), and never import Firebase statically from it. Use this pattern for turn-based games; keep real-time games on WebRTC.
 
 Handoff docs are **local only** under `docs/` (gitignored). There is no root `AGENTS.md`. Before coding, read:
 

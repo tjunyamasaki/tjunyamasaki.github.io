@@ -1,17 +1,33 @@
-// SVG board. Pieces are kept between renders so they slide; the rest is redrawn.
+// SVG board and pieces. Light always comes from the top left. Pieces are kept
+// between renders so they slide; everything else is redrawn.
 import { CELLS, DIRS, SIZE, edge, regions } from "./rules.mjs";
 
 const NS = "http://www.w3.org/2000/svg";
 const CELL = 100;
-const GAP = 16;
+const GAP = 18;
 const PITCH = CELL + GAP;
-const PAD = 16;
+const PAD = 40;
 const EXTENT = PAD * 2 + SIZE * CELL + (SIZE - 1) * GAP;
 
-const at = (cell) => ({
-  x: PAD + (cell % SIZE) * PITCH,
-  y: PAD + Math.floor(cell / SIZE) * PITCH,
-});
+// Seat colours: lit edge, face, shaded side, and the engraved mark.
+export const SEATS = [
+  { light: "#ff8a73", face: "#df3d2b", side: "#8e1d12", mark: "#fff1ec" },
+  { light: "#7fb0ff", face: "#2468dc", side: "#123f8f", mark: "#eef4ff" },
+  { light: "#ffdd7a", face: "#f0ab12", side: "#9a6500", mark: "#3a2500" },
+  { light: "#6b7280", face: "#2b2f38", side: "#0c0e12", mark: "#f3f4f6" },
+];
+// A shape as well as a colour, so seats can be told apart without colour vision.
+const MARKS = [
+  "M50 38a12 12 0 1 0 .01 0z",
+  "M36 50H64",
+  "M50 36L63 60H37z",
+  "M39 39L61 61M61 39L39 61",
+];
+
+let uid = 0;
+const place = (cell) => `row ${Math.floor(cell / SIZE) + 1}, column ${(cell % SIZE) + 1}`;
+const SIDE = ["above", "to the right", "below", "to the left"];
+const at = (cell) => ({ x: PAD + (cell % SIZE) * PITCH, y: PAD + Math.floor(cell / SIZE) * PITCH });
 
 function make(tag, attrs, parent) {
   const node = document.createElementNS(NS, tag);
@@ -20,29 +36,80 @@ function make(tag, attrs, parent) {
   return node;
 }
 
-function wallRect(slot) {
-  const { x, y } = at(Number(slot.slice(1)));
-  return slot[0] === "h"
-    ? { x: x - 5, y: y + CELL + 1, width: CELL + 10, height: GAP - 2 }
-    : { x: x + CELL + 1, y: y - 5, width: GAP - 2, height: CELL + 10 };
+function drawToken(parent, seat, type) {
+  const { light, face, side, mark } = SEATS[seat];
+  if (type === "square") {
+    make("rect", { x: 23, y: 27, width: 66, height: 64, rx: 12, class: "cast" }, parent);
+    make("rect", { x: 18, y: 19, width: 64, height: 68, rx: 12, fill: side }, parent);
+    make("rect", { x: 18, y: 16, width: 64, height: 63, rx: 12, fill: light }, parent);
+    make("rect", { x: 20.5, y: 19, width: 61.5, height: 60, rx: 10.5, fill: face }, parent);
+    make("rect", { x: 28, y: 25.5, width: 45, height: 45, rx: 6, class: "rim", stroke: light }, parent);
+  } else {
+    make("ellipse", { cx: 57, cy: 60, rx: 35, ry: 33, class: "cast" }, parent);
+    make("circle", { cx: 50, cy: 54, r: 35, fill: side }, parent);
+    make("circle", { cx: 50, cy: 47, r: 35, fill: light }, parent);
+    make("circle", { cx: 51, cy: 48.4, r: 33.8, fill: face }, parent);
+    make("circle", { cx: 50.5, cy: 48, r: 25.5, class: "rim", stroke: light }, parent);
+  }
+  make("path", { d: MARKS[seat], class: "mark", stroke: mark, transform: "translate(0.5 -2)" }, parent);
 }
 
-const place = (cell) => `row ${Math.floor(cell / SIZE) + 1}, column ${(cell % SIZE) + 1}`;
-const SIDE = ["above", "to the right", "below", "to the left"];
+/** A piece on its own, for lists. */
+export function token(seat, type = "round") {
+  const svg = make("svg", { viewBox: "8 6 88 88", class: "token", "aria-hidden": "true" });
+  drawToken(svg, seat, type);
+  return svg;
+}
+
+function slotRect(slot) {
+  const { x, y } = at(Number(slot.slice(1)));
+  return slot[0] === "h"
+    ? { x: x - 7, y: y + CELL + 1, width: CELL + 14, height: GAP - 2 }
+    : { x: x + CELL + 1, y: y - 7, width: GAP - 2, height: CELL + 14 };
+}
+
+function drawWall(parent, slot, seat, fresh) {
+  const box = slotRect(slot);
+  const { light, face, side } = SEATS[seat];
+  const g = make("g", { class: `wall ${slot[0]}${fresh ? " fresh" : ""}` }, parent);
+  make("rect", { ...box, x: box.x + 6, y: box.y + 8, rx: 4, class: "cast" }, g);
+  make("rect", { ...box, y: box.y + 2, rx: 4, fill: side }, g);
+  make("rect", { ...box, y: box.y - 5, rx: 4, fill: light }, g);
+  make("rect", { x: box.x + 1.6, y: box.y - 3, width: box.width - 1.6, height: box.height - 2, rx: 3.2, fill: face }, g);
+}
 
 export function createBoard(svg) {
+  const id = `b${++uid}`;
   svg.setAttribute("viewBox", `0 0 ${EXTENT} ${EXTENT}`);
+  const defs = make("defs", {}, svg);
+  const gradient = (name, from, to) => {
+    const g = make("linearGradient", { id: `${id}-${name}`, x1: 0, y1: 0, x2: 1, y2: 1 }, defs);
+    make("stop", { offset: 0, "stop-color": from }, g);
+    make("stop", { offset: 1, "stop-color": to }, g);
+  };
+  gradient("frame", "#4a2a24", "#2a1412");
+  gradient("bed", "#8d8377", "#a1978a");
+  make("rect", { width: EXTENT, height: EXTENT, rx: 26, fill: `url(#${id}-frame)` }, svg);
+  make("rect", { x: 1.5, y: 1.5, width: EXTENT - 3, height: EXTENT - 3, rx: 25, class: "frame-edge" }, svg);
+  make("rect", { x: PAD - 16, y: PAD - 16, width: EXTENT - PAD * 2 + 32, height: EXTENT - PAD * 2 + 32, rx: 12, fill: "#1a0a09" }, svg);
+  make("rect", { x: PAD - 13, y: PAD - 13, width: EXTENT - PAD * 2 + 26, height: EXTENT - PAD * 2 + 26, rx: 10, fill: `url(#${id}-bed)` }, svg);
+  const tiles = make("g", {}, svg);
+  for (let cell = 0; cell < CELLS; cell++) {
+    const { x, y } = at(cell);
+    make("rect", { x, y: y + 3, width: CELL, height: CELL, rx: 7, fill: "#6f665b" }, tiles);
+    make("rect", { x, y, width: CELL, height: CELL, rx: 7, fill: "#fffdf8" }, tiles);
+    // Slightly different stones, always the same ones.
+    make("rect", { x: x + 1.5, y: y + 1.5, width: CELL - 1.5, height: CELL - 1.5, rx: 6, fill: ["#e6e0d6", "#e2dbd0", "#e9e4db"][(cell * 7 + (cell >> 2)) % 3] }, tiles);
+  }
   const layers = {};
-  for (const name of ["cells", "walls", "targets", "pieces", "taps"]) {
+  for (const name of ["land", "targets", "walls", "pieces", "choices", "taps"]) {
     layers[name] = make("g", { class: `layer-${name}` }, svg);
   }
-  let pieceNodes = [];
+  let nodes = [];
   let pieceKey = "";
 
-  function tappable(node, label, run) {
-    node.setAttribute("role", "button");
-    node.setAttribute("tabindex", "0");
-    node.setAttribute("aria-label", label);
+  function tap(box, label, run, extra = "") {
+    const node = make("rect", { ...box, class: `hit ${extra}`, role: "button", tabindex: 0, "aria-label": label }, layers.taps);
     node.addEventListener("click", run);
     node.addEventListener("keydown", (event) => {
       if (event.key !== "Enter" && event.key !== " ") return;
@@ -50,105 +117,102 @@ export function createBoard(svg) {
       run();
     });
   }
+  const full = (cell) => ({ ...at(cell), width: CELL, height: CELL, rx: 7 });
 
   /**
-   * view: { colors, names, placing, movable, selected, dests, target, sides,
-   *         breakChoices } and callbacks onCell, onPiece, onDest, onSide, onBreak.
+   * view (all optional): { placing, movable, selected, dests, target, broken, sides,
+   * breakChoices } with callbacks onCell, onPiece, onDest, onSide, onBreak.
    */
-  return function draw(state, view) {
-    const owner = new Array(CELLS).fill(-1);
-    if (state.phase === "play" || state.phase === "done") {
-      for (const region of regions(state)) {
-        if (region.owners.length === 1) region.cells.forEach((c) => (owner[c] = region.owners[0]));
-      }
-    }
-    for (const name of ["cells", "walls", "targets", "taps"]) layers[name].replaceChildren();
+  return function draw(state, view = {}) {
+    const { movable = new Set(), selected = -1, dests = new Map(), target = null, sides = [], breakChoices = [] } = view;
+    const color = (seat) => state.players[seat].color;
+    for (const name of ["land", "targets", "walls", "choices", "taps"]) layers[name].replaceChildren();
 
-    for (let cell = 0; cell < CELLS; cell++) {
-      make("rect", { ...at(cell), width: CELL, height: CELL, rx: 7, class: "cell" }, layers.cells);
-      if (owner[cell] >= 0) {
-        make("rect", { ...at(cell), width: CELL, height: CELL, rx: 7, class: "owned", fill: view.colors[owner[cell]] }, layers.cells);
+    const done = state.phase === "done";
+    layers.land.classList.toggle("reveal", done);
+    if (state.phase === "play" || done) {
+      for (const region of regions(state)) {
+        if (region.owners.length !== 1) continue;
+        const fill = SEATS[color(region.owners[0])].face;
+        region.cells.forEach((cell, i) => {
+          const node = make("rect", { ...full(cell), fill, class: "owned" }, layers.land);
+          if (done) node.style.animationDelay = `${i * 22}ms`;
+        });
       }
     }
 
     const last = state.last;
-    if (last && last.to != null) {
-      const { x, y } = at(last.from ?? last.to);
-      make("rect", { x: x + 5, y: y + 5, width: CELL - 10, height: CELL - 10, rx: 5, class: "trail" }, layers.cells);
+    if (last?.from != null && last.from !== last.to) {
+      const { x, y } = at(last.from);
+      make("circle", { cx: x + 50, cy: y + 50, r: 30, class: "trail" }, layers.targets);
     }
     for (const [slot, seat] of Object.entries(state.walls || {})) {
-      if (slot === view.broken) continue;
-      const fresh = last?.wall === slot;
-      make("rect", { ...wallRect(slot), rx: 5, class: fresh ? "wall fresh" : "wall", fill: view.colors[seat] }, layers.walls);
+      if (slot !== view.broken) drawWall(layers.walls, slot, color(seat), last?.wall === slot);
     }
 
     const pieces = state.pieces || [];
-    const key = pieces.map((p) => `${p.owner}${p.type}`).join();
+    const key = pieces.map((p) => `${color(p.owner)}${p.type}`).join();
     if (key !== pieceKey) {
+      const old = nodes;
+      const grew = pieceKey && key.startsWith(pieceKey);
       pieceKey = key;
-      layers.pieces.replaceChildren();
-      pieceNodes = pieces.map((piece) => {
-        const node = make("g", { class: "piece" }, layers.pieces);
-        const body =
-          piece.type === "square"
-            ? make("rect", { x: 19, y: 19, width: 62, height: 62, rx: 9 }, node)
-            : make("circle", { cx: 50, cy: 50, r: 34 }, node);
-        body.setAttribute("fill", view.colors[piece.owner]);
-        body.setAttribute("class", "body");
-        make("text", { x: 50, y: 62, "text-anchor": "middle" }, node).textContent = view.names[piece.owner];
+      nodes = pieces.map((piece, i) => {
+        if (grew && old[i]) return old[i];
+        const node = make("g", { class: "piece" }, null);
+        const ring = piece.type === "square" ? ["rect", { x: 11, y: 9, width: 78, height: 84, rx: 18 }] : ["ellipse", { cx: 50, cy: 50.5, rx: 42, ry: 44 }];
+        make(ring[0], { ...ring[1], class: "halo" }, node);
+        const body = make("g", { class: "body" }, node);
+        drawToken(body, color(piece.owner), piece.type);
         return node;
       });
+      layers.pieces.replaceChildren(...nodes);
     }
     pieces.forEach((piece, i) => {
-      const cell = i === view.selected && view.target != null ? view.target : piece.cell;
-      const { x, y } = at(cell);
-      pieceNodes[i].style.transform = `translate(${x}px, ${y}px)`;
-      pieceNodes[i].classList.toggle("is-movable", view.movable.has(i));
-      pieceNodes[i].classList.toggle("is-selected", i === view.selected);
-      if (view.movable.has(i) && view.target == null) {
-        const hit = make("rect", { ...at(piece.cell), width: CELL, height: CELL, rx: 7, class: "hit" }, layers.taps);
-        tappable(hit, `Your ${state.variant === 2 ? `${piece.type} ` : ""}piece, ${place(piece.cell)}`, () => view.onPiece(i));
+      const { x, y } = at(i === selected && target != null ? target : piece.cell);
+      nodes[i].style.transform = `translate(${x}px, ${y}px)`;
+      nodes[i].classList.toggle("is-movable", movable.has(i) && selected < 0);
+      nodes[i].classList.toggle("is-selected", i === selected);
+      if (movable.has(i) && target == null) {
+        tap(full(piece.cell), `Your ${state.variant === 2 ? `${piece.type} ` : ""}piece, ${place(piece.cell)}`, () => view.onPiece(i));
       }
     });
 
     if (view.placing) {
       const taken = new Set(pieces.map((p) => p.cell));
       for (let cell = 0; cell < CELLS; cell++) {
-        if (taken.has(cell)) continue;
-        const hit = make("rect", { ...at(cell), width: CELL, height: CELL, rx: 7, class: "hit placeable" }, layers.taps);
-        tappable(hit, `Place on ${place(cell)}`, () => view.onCell(cell));
+        if (!taken.has(cell)) tap(full(cell), `Place on ${place(cell)}`, () => view.onCell(cell), "placeable");
       }
     }
 
-    for (const [cell, needsBreak] of view.dests) {
+    for (const [cell, needsBreak] of dests) {
+      if (pieces[selected]?.cell === cell) continue; // tapping the piece itself means "stay"
+      make("rect", { ...full(cell), class: needsBreak ? "dest breaks" : "dest" }, layers.targets);
       const { x, y } = at(cell);
-      make("circle", { cx: x + 50, cy: y + 50, r: 17, class: needsBreak ? "dest breaks" : "dest" }, layers.targets);
-      if (pieces[view.selected]?.cell === cell) continue; // tapping the piece itself handles "stay"
-      const hit = make("rect", { x, y, width: CELL, height: CELL, rx: 7, class: "hit" }, layers.taps);
-      tappable(hit, `Move to ${place(cell)}${needsBreak ? ", breaking a wall" : ""}`, () => view.onDest(cell));
+      make("circle", { cx: x + 50, cy: y + 50, r: 13, class: needsBreak ? "pip breaks" : "pip" }, layers.targets);
+      tap(full(cell), `Move to ${place(cell)}${needsBreak ? ", breaking a wall" : ""}`, () => view.onDest(cell));
     }
 
-    for (const slot of view.breakChoices) {
-      make("rect", { ...wallRect(slot), rx: 5, class: "choice" }, layers.targets);
-      const box = wallRect(slot);
-      const hit = make("rect", { x: box.x - 18, y: box.y - 18, width: box.width + 36, height: box.height + 36, class: "hit" }, layers.taps);
-      tappable(hit, "Break this wall", () => view.onBreak(slot));
+    for (const slot of breakChoices) {
+      const box = slotRect(slot);
+      make("rect", { x: box.x - 4, y: box.y - 9, width: box.width + 8, height: box.height + 14, rx: 8, class: "choice" }, layers.choices);
+      tap({ x: box.x - 18, y: box.y - 18, width: box.width + 36, height: box.height + 36 }, "Break this wall", () => view.onBreak(slot));
     }
 
-    if (view.target != null) {
+    if (target != null) {
       for (const dir of DIRS) {
-        const slot = edge(view.target, dir);
-        if (!view.sides.includes(slot)) continue;
-        make("rect", { ...wallRect(slot), rx: 5, class: "slot", stroke: view.colors[state.turn], fill: view.colors[state.turn] }, layers.targets);
+        const slot = edge(target, dir);
+        if (!sides.includes(slot)) continue;
+        const { face, side } = SEATS[color(state.turn)];
+        make("rect", { ...slotRect(slot), rx: 4, class: "slot", fill: face, stroke: side }, layers.choices);
         // Generous touch area: the wall plus most of the neighbouring square.
-        const { x, y } = at(view.target);
+        const { x, y } = at(target);
         const box = [
-          { x: x - 5, y: y - 88, width: 110, height: 104 },
-          { x: x + 84, y: y - 5, width: 104, height: 110 },
-          { x: x - 5, y: y + 84, width: 110, height: 104 },
-          { x: x - 88, y: y - 5, width: 104, height: 110 },
+          { x: x - 7, y: y - 90, width: 114, height: 106 },
+          { x: x + 84, y: y - 7, width: 106, height: 114 },
+          { x: x - 7, y: y + 84, width: 114, height: 106 },
+          { x: x - 90, y: y - 7, width: 106, height: 114 },
         ][dir];
-        tappable(make("rect", { ...box, class: "hit" }, layers.taps), `Build the wall ${SIDE[dir]}`, () => view.onSide(slot));
+        tap(box, `Build the wall ${SIDE[dir]}`, () => view.onSide(slot));
       }
     }
   };

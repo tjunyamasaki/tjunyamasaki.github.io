@@ -16,7 +16,7 @@ import { initFirebase, randomRoomCode, roomRef } from "./signaling.js";
 
 const CODE_PATTERN = /^[A-HJ-NP-Z2-9]{5}$/;
 
-export function normalizeCode(value) {
+function normalizeCode(value) {
   return String(value || "").trim().toUpperCase();
 }
 
@@ -74,10 +74,12 @@ export function createLiveRoom({ app, reduce, onState, onPresence, onOnline, onG
     const snap = await get(roomRef(candidate));
     if (!snap.exists()) throw new Error("Room not found. Check the code.");
     const room = snap.val();
-    if (room.app !== app || typeof room.state !== "string") {
+    // Direct rooms (js/rtcRoom.js) keep no state here, only the host's tag.
+    const direct = String(room.hostId || "").startsWith(`${app}-direct:`);
+    if (!direct && (room.app !== app || typeof room.state !== "string")) {
       throw new Error("That code belongs to a different game.");
     }
-    return { code: candidate, online: new Set(Object.keys(room.presence || {})) };
+    return { code: candidate, direct, online: new Set(Object.keys(room.presence || {})) };
   }
 
   function open(validCode, id) {
